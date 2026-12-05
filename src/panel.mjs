@@ -1,7 +1,7 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 import { knownTitle, markdown, needsChinese, stringsFor, titleSource } from "./chinese-text.mjs";
 
-const app = new App({ name: "管理 Skills", version: "0.6.0" }, {});
+const app = new App({ name: "管理 Skills", version: "0.6.2" }, {});
 const el = id => document.getElementById(id);
 const labels = { project: "本文件夹", parked: "已从文件夹移出", inherited: "上级目录", broken:"失效的个人引用", trash: "回收站" };
 const order = { project:["project","parked","inherited"], candidates:["index"], library:["index","broken","trash"] };
@@ -64,18 +64,20 @@ function translateLabels(next) {
 
 function applyCatalog(next) {
   const changed=catalog && (next.project!==catalog.project || next.contextId!==catalog.contextId);
-  if(changed){
+  const recovered=catalog?.loadError && !next.loadError;
+  if(changed || next.loadError){
     ++revision;closeConfirm();if(current)back();
-    choosing=false;resetImport();el("import-form").hidden=true;el("query").value="";libraryPage=undefined;++pageRequest;
+    choosing=false;resetImport();el("import-form").hidden=true;el("query").value="";libraryPage=undefined;++pageRequest;clearTimeout(pageTimer);
   }
   catalog = next;
-  el("warnings").textContent = [next.notice, ...(next.warnings || [])].filter(Boolean).join("\n");
+  if(next.loadError)message("");
+  el("warnings").textContent = [next.loadError, next.notice, ...(next.warnings || [])].filter(Boolean).join("\n");
   el("import-destination").textContent = next.importRoot ? "复制到 " + next.importRoot + "，保留导入原件。" : "";
   el("pick-source").hidden = !next.folderPicker;
   translateLabels(next);
   renderList();
   lastScan = Date.now();
-  if(changed && usesLibrary())loadPage();
+  if((changed || recovered) && !next.loadError && usesLibrary())loadPage();
 }
 function action(label, row, handler, css = "", disabled = false) {
   const button = node("button", label, "action " + css);
@@ -86,7 +88,7 @@ function action(label, row, handler, css = "", disabled = false) {
 }
 function usesLibrary(){return view==="library" || choosing;}
 async function loadPage(offset=0, refresh=false){
-  if(!catalog||!usesLibrary())return;
+  if(!catalog||catalog.loadError||!usesLibrary())return;
   const id=++pageRequest, query=el("query").value.trim();
   clearTimeout(pageTimer);
   try{
@@ -97,7 +99,7 @@ async function loadPage(offset=0, refresh=false){
     renderList();
     fillChinese(page.skills.filter(r=>!r.hasPurpose && !r.missing).flatMap(stringsFor),()=>id===pageRequest,renderList).catch(e=>message(e.message,true));
     if(page.chinese?.pending) pageTimer=setTimeout(()=>loadPage(page.offset),4000);
-  }catch(e){if(id===pageRequest)message("读取 Codex 技能失败："+e.message,true);}
+  }catch(e){if(id===pageRequest)applyCatalog({...catalog,skills:[],canAssign:false,loadError:"读取 Codex 技能失败："+e.message});}
 }
 function actionsFor(row) {
   const box=node("div",undefined,"actions");
@@ -117,14 +119,18 @@ function actionsFor(row) {
 }
 function renderList() {
   const libraryView = view === "library";
-  el("project-tab").disabled=pending;el("library-tab").disabled=pending;
+  el("project-tab").disabled=pending || !!catalog.loadError;el("library-tab").disabled=pending || !!catalog.loadError;
   el("project-tab").setAttribute("aria-pressed", String(!libraryView));
   el("library-tab").setAttribute("aria-pressed", String(libraryView));
   el("project-name").textContent=libraryView?"管理技能库":projectName();
   el("project-path").textContent=libraryView?"":catalog.project;
   el("primary-action").textContent=libraryView?"＋ 导入技能":choosing?"完成":"＋ 添加技能";
-  el("primary-action").disabled=pending || !libraryView && !catalog.canAssign;
+  el("primary-action").disabled=pending || !!catalog.loadError || !libraryView && !catalog.canAssign;
   el("section-heading").textContent=libraryView?"Codex 技能":choosing?"选择要引用的 Codex 技能":"文件夹中的技能";
+  if(catalog.loadError){
+    el("query").hidden=true;el("library-status").textContent="";el("list-language").textContent="";el("groups").replaceChildren();
+    return;
+  }
   el("query").hidden=false;
   const search=el("query").value.trim().toLocaleLowerCase();
   const ownRows=catalog.skills.filter(row=>[row.name,row.description,row.file,titleOf(row),descriptionOf(row)].join(" ").toLocaleLowerCase().includes(search));
@@ -240,9 +246,12 @@ async function sync(silent=true){
     const data=await call("skills_context");
     if(id!==contextRequest)return;
     const changed=!catalog||catalog.project!==data.project||catalog.contextId!==data.contextId;
-    if(changed || !pending && JSON.stringify(catalog.skills)!==JSON.stringify(data.skills) || !silent)applyCatalog(data);
-    lastScan=Date.now();if(changed||!silent)message("");
-  }catch(e){if(id===contextRequest)message(e.message,true);}
+    const recovered=catalog?.loadError && !data.loadError;
+    if(changed || !pending && (JSON.stringify(catalog.skills)!==JSON.stringify(data.skills) || catalog.loadError!==data.loadError ||
+      JSON.stringify(catalog.warnings)!==JSON.stringify(data.warnings)) || !silent)applyCatalog(data);
+    lastScan=Date.now();if(changed||!silent||recovered)message("");
+  }catch(e){if(id===contextRequest)applyCatalog({...catalog,project:catalog?.project || "",skills:[],warnings:[],canAssign:false,
+    loadError:"无法读取 Codex 技能，请刷新后重试。\n"+e.message});}
 }
 async function mutate(tool, args, success) {
   if (pending) return false;
@@ -266,7 +275,7 @@ async function mutate(tool, args, success) {
     pending=false;applyCatalog({...next,contextId:before.contextId});if(usesLibrary())loadPage();message(success);return true;
   } catch (e) {
     if(tool==="import_personal_skill" && ticket){ticket="";el("import-choices").hidden=true;}
-    pending=false;renderList();message(e.message,true);return false;
+    pending=false;renderList();message(e.message,true);await sync();return false;
   }
   finally { pending=false;el("confirm-delete").disabled=false;el("submit-import").disabled=false;renderList(); }
 }
@@ -365,7 +374,7 @@ async function openSkill(row, trigger, existingLocations) {
     message("");updatePurpose(doc);
     if(existingLocations)el("locations").querySelector('[aria-pressed="true"]')?.focus();
     else {el("back").focus();window.scrollTo(0, 0);}
-  } catch (e) { if (request === revision) message(e.message, true); }
+  } catch (e) { if (request === revision) { message(e.message, true); await sync(); } }
 }
 function back() {
   ++revision; closeConfirm(); current = null; el("overview").hidden = false; el("groups").hidden = false; el("detail").hidden = true; el("warnings").hidden = false;

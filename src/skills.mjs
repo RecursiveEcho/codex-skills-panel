@@ -112,6 +112,17 @@ export async function scan(projectPath, libraryPath = "", roots = personalRoots)
   ]);
   const report = result.data.find(entry => entry.cwd === (project || home));
   if (!report) throw new Error("本机 Codex 未返回该项目的技能列表。");
+  const configError = (report.errors || []).find(item => item.message?.startsWith("failed to reload config:"));
+  if (configError) {
+    const detail = configError.message;
+    const location = detail.match(/^failed to reload config:\s*(.+?:\d+:\d+):/m)?.[1];
+    const unsupportedApi = detail.includes('`wire_api = "chat"` is no longer supported');
+    const explanation = unsupportedApi
+      ? 'Codex 配置中的 wire_api = "chat" 已不受支持。请改为 wire_api = "responses"，确认模型服务支持该接口后点「刷新」。'
+      : "Codex 读取配置失败，暂时无法加载技能。请修复配置后点「刷新」。";
+    return { project, library, skills: [], warnings: [], canAssign: false, importRoot: roots[0],
+      folderPicker: process.platform === "darwin", loadError: explanation + "\n" + (unsupportedApi && location ? "配置位置：" + location : detail) };
+  }
   for (const item of report.errors || []) warnings.push([item.path, item.message].filter(Boolean).join(" · "));
   const personal = personalGroups.flat();
   for (const row of personal) row.root = managedRoot(path.dirname(row.file), roots);
@@ -167,6 +178,7 @@ export function codexCatalog(data) {
 
 async function selectedRow(args, roots, machine) {
   const data = await scan(args.project, args.library, roots);
+  if (data.loadError) throw new Error(data.loadError);
   const catalog = args.codexOnly ? codexCatalog(data) : data;
   const skill = args.group === "machine" ? machine?.get(args.file) : catalog.skills.find(row => row.file === args.file && row.group === args.group);
   if (!skill) throw new Error("目录中的技能已变化，请刷新列表后再试。");
@@ -262,6 +274,8 @@ export async function importPersonalSkill(args, roots = personalRoots) {
   if (typeof name !== "string" || !name.trim() || name !== name.trim() || name.startsWith(".") || /[/\\]/.test(name) || typeof meta.description !== "string" || !meta.description.trim()) {
     throw new Error("SKILL.md 文件开头需要有效的 name 和 description。");
   }
+  const current = await scan(project, library, roots);
+  if (current.loadError) throw new Error(current.loadError);
   const root = roots[0];
   if ((await Promise.all(roots.map(r => optionalStat(path.join(r, name), false)))).some(Boolean)) {
     throw new Error("个人技能库里已有同名目录：" + name);

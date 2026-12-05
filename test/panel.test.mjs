@@ -173,3 +173,54 @@ test("sidebar rebinds to changing host roots and refuses assignments from the pr
   active=a;assert.equal((await context()).project,a);
   active="";const detached=await context();assert.equal(detached.project,"");assert.equal(detached.canAssign,false);assert.ok(Array.isArray(detached.skills));
 });
+
+test("a Codex configuration error blocks misleading results and recovers after the config is fixed", async t => {
+  const temp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "skills-config-error-")));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const project = path.join(temp, "project"), configHome = path.join(temp, "codex");
+  const existing = path.join(project, ".agents", "skills", "existing", "SKILL.md");
+  const source = path.join(temp, "incoming"), config = path.join(configHome, "config.toml");
+  const doc = "---\nname: existing\ndescription: Existing skill\n---\n# Instructions\n";
+  await Promise.all([fs.mkdir(path.dirname(existing), { recursive: true }), fs.mkdir(configHome), fs.mkdir(source)]);
+  await fs.writeFile(existing, doc);
+  await fs.writeFile(path.join(source, "SKILL.md"), doc.replace("existing", "incoming"));
+  const configWith = api => `[model_providers.fixture]\nname = "fixture"\nbase_url = "https://example.com/v1"\nwire_api = "${api}"\n`;
+  await fs.writeFile(config, configWith("chat"));
+
+  const client = new Client({ name: "config-error-test", version: "1" }, { capabilities: { roots: { listChanged: true } } });
+  client.setRequestHandler(ListRootsRequestSchema, async () => ({ roots: [{ uri: pathToFileURL(project).href }] }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.resolve("plugins/skills-panel/dist/server.cjs")],
+    env: { ...process.env, CODEX_HOME: configHome }, stderr: "pipe" }));
+  t.after(() => client.close());
+  const call = (name, args = {}) => client.callTool({ name, arguments: args });
+  const failure = await call("skills_context");
+  assert.equal(failure.isError, undefined);
+  assert.match(failure.structuredContent.loadError, /wire_api = "chat".*不受支持/);
+  assert.match(failure.structuredContent.loadError, /wire_api = "responses"/);
+  assert.equal(failure.structuredContent.canAssign, false);
+  const list = await call("list_machine_skills", { project, refresh: true });
+  assert.equal(list.isError, true);
+  assert.match(list.content[0].text, /无法|不受支持/);
+  const remove = await call("set_project_skill", { project, file: existing, group: "project", action: "remove" });
+  assert.equal(remove.isError, true);
+  assert.equal(await fs.readFile(existing, "utf8"), doc);
+  const imported = await call("import_personal_skill", { project, source });
+  assert.equal(imported.isError, true);
+  await assert.rejects(fs.stat(path.join(configHome, "skills", "incoming")), { code: "ENOENT" });
+  const remote = await call("import_personal_skill", { project, source: "https://example.com/skill.zip" });
+  assert.equal(remote.isError, true);
+  assert.match(remote.content[0].text, /不受支持/);
+
+  await fs.writeFile(config, configWith("responses"));
+  const recovered = await call("skills_context");
+  assert.equal(recovered.isError, undefined);
+  assert.equal(recovered.structuredContent.loadError, undefined);
+  assert.ok(recovered.structuredContent.skills.some(skill => skill.file === existing));
+  const recoveredList = await call("list_machine_skills", { project, refresh: true });
+  assert.equal(recoveredList.isError, undefined);
+  assert.equal(typeof recoveredList.structuredContent.total, "number");
+  await fs.writeFile(config, configWith("chat"));
+  const changed = await call("list_machine_skills", { project });
+  assert.equal(changed.isError, true);
+  assert.match(changed.content[0].text, /不受支持/);
+});

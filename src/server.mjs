@@ -13,9 +13,9 @@ import { stringsFor } from "./chinese-text.mjs";
 import { codexLibraryPage } from "./library-view.mjs";
 import { createRemoteImporter, isRemoteSource } from "./remote-import.mjs";
 
-const uri = "ui://skills-panel/project-skills-v6.html";
+const uri = "ui://skills-panel/project-skills-v8.html";
 const mimeType = "text/html;profile=mcp-app";
-const server = new McpServer({ name: "skills-panel", title: "管理 Skills", version: "0.6.0" });
+const server = new McpServer({ name: "skills-panel", title: "管理 Skills", version: "0.6.2" });
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const appOnly = { ui: { visibility: ["app"] }, "openai/widgetAccessible": true };
 const location = { project:z.string(), contextId:z.string().optional() };
@@ -25,10 +25,9 @@ let translations;
 function chinese() {
   return translations ??= createTranslations({ script: path.join(path.dirname(process.argv[1]), "translate.py") });
 }
-let recent;
 const catalogResult = (data, label) => {
-  recent={data:codexCatalog(data),at:Date.now()};
-  return response(chinese().catalog(recent.data),label);
+  const catalog=codexCatalog(data);
+  return response(catalog.loadError ? catalog : chinese().catalog(catalog),label);
 };
 const importer=createRemoteImporter(path.join(path.dirname(process.argv[1]),"skill_archive.py"));
 process.stdin.once("end",()=>{importer.close().catch(()=>{});translations?.close();});
@@ -58,11 +57,18 @@ async function initialProject(extra) {
 
 async function openPanel(_args, extra) {
   let project = "";
-  let notice = "";
   try { project = await initialProject(extra); }
-  catch (error) { notice = "未能读取当前对话目录：" + error.message; }
-  const data=await scan(project);
-  return catalogResult({...data,contextId:threadOf(extra),notice},project ? "当前聊天文件夹："+project : "当前聊天没有关联项目");
+  catch (error) {
+    return catalogResult({project,skills:[],warnings:[],canAssign:false,contextId:threadOf(extra),
+      loadError:"未能读取当前对话目录，请刷新后重试。\n" + error.message}, "读取当前对话目录失败");
+  }
+  try {
+    const data=await scan(project);
+    return catalogResult({...data,contextId:threadOf(extra)},project ? "当前聊天文件夹："+project : "当前聊天没有关联项目");
+  } catch (error) {
+    return catalogResult({project,skills:[],warnings:[],canAssign:false,contextId:threadOf(extra),
+      loadError:"无法读取 Codex 技能，请刷新后重试。\n" + error.message}, "读取技能失败");
+  }
 
 }
 
@@ -96,9 +102,9 @@ server.registerTool("list_machine_skills", {
   annotations:readOnly,_meta:appOnly
 }, async (args,extra)=>{
   await checkContext(args,extra);
-  if(args.refresh || !recent || recent.data.project!==args.project || Date.now()-recent.at>18000)
-    recent={data:codexCatalog(await scan(args.project)),at:Date.now()};
-  const result=codexLibraryPage(recent.data.skills,args,chinese().labels);
+  const catalog=codexCatalog(await scan(args.project));
+  if(catalog.loadError)throw Error(catalog.loadError);
+  const result=codexLibraryPage(catalog.skills,args,chinese().labels);
   if(result.skills){
     result.chinese=chinese().purposes.warm(result.skills,true);
     chinese().request(result.skills.filter(r=>!r.hasPurpose).flatMap(stringsFor),false).catch(()=>{});
@@ -126,6 +132,8 @@ server.registerTool("import_personal_skill", {
   await checkContext(args,extra);
   const install=async source=>catalogResult(await importPersonalSkill({...args,source}),"已导入个人技能库");
   if(!isRemoteSource(args.source))return install(args.source);
+  const current=await scan(args.project);
+  if(current.loadError)throw Error(current.loadError);
   const result=await importer.use(args,install);
   return result.choices?response(result,"仓库里有多个技能，请选择要导入的一个"):result;
 });
