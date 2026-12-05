@@ -1,7 +1,7 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 import { knownTitle, markdown, needsChinese, stringsFor, titleSource } from "./chinese-text.mjs";
 
-const app = new App({ name: "管理 Skills", version: "0.6.2" }, {});
+const app = new App({ name: "管理 Skills", version: "0.6.3" }, {});
 const el = id => document.getElementById(id);
 const labels = { project: "本文件夹", parked: "已从文件夹移出", inherited: "上级目录", broken:"失效的个人引用", trash: "回收站" };
 const order = { project:["project","parked","inherited"], candidates:["index"], library:["index","broken","trash"] };

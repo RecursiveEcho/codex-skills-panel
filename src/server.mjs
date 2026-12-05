@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { codexRequest } from "./codex.mjs";
@@ -13,9 +13,9 @@ import { stringsFor } from "./chinese-text.mjs";
 import { codexLibraryPage } from "./library-view.mjs";
 import { createRemoteImporter, isRemoteSource } from "./remote-import.mjs";
 
-const uri = "ui://skills-panel/project-skills-v8.html";
+const uri = "ui://skills-panel/project-skills.html";
 const mimeType = "text/html;profile=mcp-app";
-const server = new McpServer({ name: "skills-panel", title: "管理 Skills", version: "0.6.2" });
+const server = new McpServer({ name: "skills-panel", title: "管理 Skills", version: "0.6.3" });
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const appOnly = { ui: { visibility: ["app"] }, "openai/widgetAccessible": true };
 const location = { project:z.string(), contextId:z.string().optional() };
@@ -153,8 +153,11 @@ server.registerTool("choose_skill_folder", {
   const { stdout } = await promisify(execFile)("/usr/bin/osascript", ["-e", script]);
   return response({ path: stdout.trimEnd() }, "已关闭文件夹选择器");
 });
-server.registerResource("项目技能面板", uri, { mimeType }, async () => ({
-  contents: [{ uri, mimeType, text: await fs.readFile(path.join(path.dirname(process.argv[1]), "panel.html"), "utf8"),
+const readPanel = async requested => ({
+  contents: [{ uri: requested.href, mimeType, text: await fs.readFile(path.join(path.dirname(process.argv[1]), "panel.html"), "utf8"),
     _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } } }]
-}));
+});
+server.registerResource("项目技能面板", uri, { mimeType }, readPanel);
+server.registerResource("旧版本项目技能面板", new ResourceTemplate("ui://skills-panel/project-skills-v{version}.html", { list: undefined }),
+  { mimeType }, readPanel);
 server.connect(new StdioServerTransport()).catch(error => { console.error(error.message); process.exitCode = 1; });

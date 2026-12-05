@@ -122,6 +122,13 @@ test("installed-format server advertises one thread entry, serves HTML and reads
   assert.deepEqual(entry._meta["openai/ui"].entrypoints,[{type:"thread"}]);
   const { contents } = await client.readResource({ uri: entry._meta.ui.resourceUri });
   assert.equal(contents[0].mimeType,"text/html;profile=mcp-app");
+  assert.equal(entry._meta.ui.resourceUri,"ui://skills-panel/project-skills.html");
+  for (let version = 1; version <= 8; version++) {
+    const oldUri = `ui://skills-panel/project-skills-v${version}.html`;
+    const oldResource = await client.readResource({ uri: oldUri });
+    assert.equal(oldResource.contents[0].uri, oldUri);
+    assert.equal(oldResource.contents[0].text, contents[0].text);
+  }
   assert.match(contents[0].text, /查看原文/);
   assert.match(contents[0].text, /管理技能库/);
   assert.doesNotMatch(contents[0].text, /id="folders"|id="project-form"/);
