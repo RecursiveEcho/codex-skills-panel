@@ -181,6 +181,54 @@ test("sidebar rebinds to changing host roots and refuses assignments from the pr
   active="";const detached=await context();assert.equal(detached.project,"");assert.equal(detached.canAssign,false);assert.ok(Array.isArray(detached.skills));
 });
 
+test("an unpersisted thread keeps the personal library available and follows a host project root", async t => {
+  const temp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "skills-unpersisted-thread-")));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const project = path.join(temp, "project"), configHome = path.join(temp, "codex");
+  const personal = path.join(configHome, "skills", "personal-fixture", "SKILL.md");
+  const local = path.join(project, ".agents", "skills", "local-fixture", "SKILL.md");
+  await Promise.all([fs.mkdir(path.dirname(personal), { recursive: true }), fs.mkdir(path.dirname(local), { recursive: true })]);
+  await fs.writeFile(personal, "---\nname: personal-fixture\ndescription: Personal fixture\n---\n# Personal\n");
+  await fs.writeFile(local, "---\nname: local-fixture\ndescription: Local fixture\n---\n# Local\n");
+  const threadId = "00000000-0000-4000-8000-000000000001";
+  const meta = { thread_id: threadId };
+  const transport = () => new StdioClientTransport({ command: process.execPath,
+    args: [path.resolve("plugins/skills-panel/dist/server.cjs")], env: { ...process.env, CODEX_HOME: configHome }, stderr: "pipe" });
+
+  const noRoots = new Client({ name: "unpersisted-thread", version: "1" });
+  await noRoots.connect(transport());
+  t.after(() => noRoots.close());
+  const call = (name, args = {}) => noRoots.callTool({ name, arguments: args, _meta: meta });
+  const initial = await call("skills_context");
+  assert.equal(initial.isError, undefined);
+  assert.equal(initial.structuredContent.project, "");
+  assert.equal(initial.structuredContent.loadError, undefined);
+  assert.equal(initial.structuredContent.canAssign, false);
+  assert.match(initial.structuredContent.notice, /个人技能库/);
+  const library = await call("list_machine_skills", { project: "", contextId: threadId, query: "personal-fixture" });
+  assert.equal(library.isError, undefined);
+  assert.equal(library.structuredContent.matched, 1);
+  const assign = await call("set_project_skill", { project: "", contextId: threadId, file: personal, group: "personal", action: "add" });
+  assert.equal(assign.isError, true);
+  assert.match(assign.content[0].text, /没有关联本地项目/);
+
+  let activeRoot = "";
+  const withRoots = new Client({ name: "unpersisted-roots", version: "1" }, { capabilities: { roots: { listChanged: true } } });
+  withRoots.setRequestHandler(ListRootsRequestSchema, async () => ({ roots: activeRoot ? [{ uri: pathToFileURL(activeRoot).href }] : [] }));
+  await withRoots.connect(transport());
+  t.after(() => withRoots.close());
+  const context = async () => (await withRoots.callTool({ name: "skills_context", arguments: {}, _meta: meta })).structuredContent;
+  assert.equal((await context()).project, "");
+  activeRoot = project;
+  const active = await context();
+  assert.equal(active.project, project);
+  assert.ok(active.skills.some(skill => skill.file === local));
+  activeRoot = path.join(temp, "deleted-project");
+  const missing = await context();
+  assert.equal(missing.project, "");
+  assert.equal(missing.loadError, undefined);
+});
+
 test("a Codex configuration error blocks misleading results and recovers after the config is fixed", async t => {
   const temp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "skills-config-error-")));
   t.after(() => fs.rm(temp, { recursive: true, force: true }));

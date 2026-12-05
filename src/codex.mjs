@@ -19,7 +19,7 @@ export async function codexRequest(method, params) {
   const timer = setTimeout(() => { cause = "本机 Codex 响应超时"; child.kill(); }, 20000);
   const send = message => child.stdin.write(JSON.stringify(message) + "\n");
   try {
-    send({ id: 1, method: "initialize", params: { clientInfo: { name: "project_skills_panel", version: "0.6.3" } } });
+    send({ id: 1, method: "initialize", params: { clientInfo: { name: "project_skills_panel", version: "0.6.4" } } });
     for await (const line of output) {
       const reply = JSON.parse(line);
       if (reply.error) throw new Error(reply.error.message);

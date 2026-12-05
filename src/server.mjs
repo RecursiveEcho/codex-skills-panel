@@ -15,7 +15,7 @@ import { createRemoteImporter, isRemoteSource } from "./remote-import.mjs";
 
 const uri = "ui://skills-panel/project-skills.html";
 const mimeType = "text/html;profile=mcp-app";
-const server = new McpServer({ name: "skills-panel", title: "管理 Skills", version: "0.6.3" });
+const server = new McpServer({ name: "skills-panel", title: "管理 Skills", version: "0.6.4" });
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const appOnly = { ui: { visibility: ["app"] }, "openai/widgetAccessible": true };
 const location = { project:z.string(), contextId:z.string().optional() };
@@ -45,12 +45,19 @@ async function checkContext(args,extra,requireFolder=false){
 async function initialProject(extra) {
   const id = threadOf(extra);
   if (typeof id === "string" && id) {
-    const { thread } = await codexRequest("thread/read", { threadId: id, includeTurns: false });
-    if (thread?.cwd) return directory(thread.cwd);
+    try {
+      const { thread } = await codexRequest("thread/read", { threadId: id, includeTurns: false });
+      if (thread?.cwd) return await directory(thread.cwd);
+    } catch (error) {
+      if (!error.message.startsWith("thread not loaded:") && !error.message.startsWith("找不到文件夹：")) throw error;
+    }
   }
   if (server.server.getClientCapabilities()?.roots) {
     const { roots } = await server.server.listRoots({}, { timeout: 2500 });
-    if (roots.length === 1 && roots[0].uri.startsWith("file:")) return directory(fileURLToPath(roots[0].uri));
+    if (roots.length === 1 && roots[0].uri.startsWith("file:")) {
+      try { return await directory(fileURLToPath(roots[0].uri)); }
+      catch (error) { if (!error.message.startsWith("找不到文件夹：")) throw error; }
+    }
   }
   return "";
 }
@@ -64,7 +71,9 @@ async function openPanel(_args, extra) {
   }
   try {
     const data=await scan(project);
-    return catalogResult({...data,contextId:threadOf(extra)},project ? "当前聊天文件夹："+project : "当前聊天没有关联项目");
+    return catalogResult({...data,contextId:threadOf(extra),
+      notice:project ? "" : "暂未读取到当前对话的文件夹，仍可查看和管理个人技能库。"},
+    project ? "当前聊天文件夹："+project : "暂未读取到当前对话文件夹");
   } catch (error) {
     return catalogResult({project,skills:[],warnings:[],canAssign:false,contextId:threadOf(extra),
       loadError:"无法读取 Codex 技能，请刷新后重试。\n" + error.message}, "读取技能失败");

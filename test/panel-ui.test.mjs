@@ -138,4 +138,21 @@ test("the panel hides stale counts during a config error and recovers automatica
   await settle();
   assert.match(element("warnings").textContent, /配置读取失败/);
   assert.equal(element("groups").textContent, "");
+
+  host.catalog = { ...healthy, project: "", skills: [], canAssign: false,
+    notice: "暂未读取到当前对话的文件夹，仍可查看和管理个人技能库。" };
+  handlers.visibilitychange();
+  await settle();
+  assert.equal(element("project-name").textContent, "暂未读取到当前文件夹");
+  assert.match(element("warnings").textContent, /个人技能库/);
+  assert.equal(element("library-tab").disabled, false);
+  assert.equal(element("primary-action").disabled, true);
+  element("library-tab").onclick();
+  await settle();
+  assert.match(element("library-status").textContent, /共 1 个技能/);
+  host.catalog = healthy;
+  handlers.visibilitychange();
+  await settle();
+  element("project-tab").onclick();
+  assert.match(element("groups").textContent, /本文件夹\s+1/);
 });

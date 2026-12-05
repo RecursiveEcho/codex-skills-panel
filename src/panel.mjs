@@ -1,7 +1,7 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 import { knownTitle, markdown, needsChinese, stringsFor, titleSource } from "./chinese-text.mjs";
 
-const app = new App({ name: "管理 Skills", version: "0.6.3" }, {});
+const app = new App({ name: "管理 Skills", version: "0.6.4" }, {});
 const el = id => document.getElementById(id);
 const labels = { project: "本文件夹", parked: "已从文件夹移出", inherited: "上级目录", broken:"失效的个人引用", trash: "回收站" };
 const order = { project:["project","parked","inherited"], candidates:["index"], library:["index","broken","trash"] };
@@ -29,7 +29,7 @@ function unpack(result) {
 async function call(name, args = {}) { return unpack(await app.callServerTool({ name, arguments: args })); }
 function location() { return { project: catalog.project, contextId: catalog.contextId }; }
 function selection(row) { return { ...location(), file: row.file, group: row.group }; }
-function projectName() { return catalog.project.split("/").filter(Boolean).pop() || catalog.project || "当前聊天没有项目文件夹"; }
+function projectName() { return catalog.project.split("/").filter(Boolean).pop() || catalog.project || "暂未读取到当前文件夹"; }
 function titleOf(row) { return row.zhName || knownTitle(row.name) || phrases.get(titleSource(row.name)) || row.name; }
 function descriptionOf(row) { return row.zhDescription || phrases.get(row.description?.trim()) || row.description || ""; }
 function rememberLabels(row) {
