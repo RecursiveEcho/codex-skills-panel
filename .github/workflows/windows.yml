@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: '"CODEX_HOME=$env:RUNNER_TEMP\codex-home" >> $env:GITHUB_ENV'
+      - run: '$dir = Join-Path $env:RUNNER_TEMP "codex-home"; New-Item -ItemType Directory -Force $dir | Out-Null; "CODEX_HOME=$dir" >> $env:GITHUB_ENV'
       - run: npm ci
       - run: npm install -g @openai/codex@0.174.0
       - run: node --test test/windows.test.mjs

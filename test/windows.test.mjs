@@ -11,7 +11,7 @@ import { createTranslations } from "../src/translations.mjs";
 
 const windows = { skip: process.platform !== "win32" };
 async function temporary(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-panel-windows-"));
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "skills-panel-windows-")));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   return root;
 }
@@ -72,6 +72,6 @@ test("Windows runs its local translation worker with UTF-8", windows, async t =>
   execFileSync("python", ["-m", "venv", path.join(root, "venv")]);
   await fs.writeFile(script, 'import json,sys\nfor line in sys.stdin:\n print(json.dumps({"values":["中文："+s for s in json.loads(line)]},ensure_ascii=False),flush=True)\n');
   const service = createTranslations({ dataDir: root, script });
-  t.after(() => service.close());
-  assert.deepEqual(await service.request(["Read notes"]), ["中文：Read notes"]);
+  try { assert.deepEqual(await service.request(["Read notes"]), ["中文：Read notes"]); }
+  finally { service.close(); }
 });

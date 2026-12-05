@@ -114,7 +114,7 @@ test("writes do not go through a linked .agents directory", async t => {
 test("installed-format server advertises one thread entry, serves HTML and reads real Markdown through MCP", async t => {
   const serverPath = path.resolve("plugins/skills-panel/dist/server.cjs");
   const client = new Client({ name: "panel-test", version: "1" });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: "pipe" }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], env: { ...process.env }, stderr: "pipe" }));
   t.after(() => client.close());
   const { tools } = await client.listTools();
   const entry = tools.find(tool => tool.name === "open_skills_panel");
@@ -171,7 +171,7 @@ test("sidebar rebinds to changing host roots and refuses assignments from the pr
   let active=a;
   const client=new Client({name:"roots-host",version:"1"},{capabilities:{roots:{listChanged:true}}});
   client.setRequestHandler(ListRootsRequestSchema,async()=>({roots:active?[{uri:pathToFileURL(active).href}]:[]}));
-  await client.connect(new StdioClientTransport({command:process.execPath,args:[path.resolve("plugins/skills-panel/dist/server.cjs")],stderr:"pipe"}));
+  await client.connect(new StdioClientTransport({command:process.execPath,args:[path.resolve("plugins/skills-panel/dist/server.cjs")],env:{...process.env},stderr:"pipe"}));
   t.after(()=>client.close());
   const context=async()=>(await client.callTool({name:"skills_context",arguments:{}})).structuredContent;
   assert.equal((await context()).project,a);active=b;assert.equal((await context()).project,b);
