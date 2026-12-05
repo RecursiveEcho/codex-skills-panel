@@ -24,7 +24,8 @@ test("Windows imports, references, removes and restores skills without losing or
   let state = await importPersonalSkill({ project, source }, roots);
   const find = group => state.skills.find(row => row.group === group && row.name === "example");
   const personal = find("personal");
-  state = await assignSkill({ project, file: personal.file, group: "personal", action: "add" }, roots);
+  const add = { project, file: personal.file, group: "personal", action: "add" };
+  [state] = await Promise.all([assignSkill(add, roots), assignSkill(add, roots)]);
   const linked = find("project");
   assert.ok((await fs.lstat(path.dirname(linked.file))).isSymbolicLink());
   await fs.appendFile(personal.file, "Updated.\n");
@@ -54,6 +55,11 @@ test("Windows imports, references, removes and restores skills without losing or
   const saved = state.skills.find(row => row.group === "parked" && row.name === "local");
   await assignSkill({ project, file: saved.file, group: "parked", action: "add" }, roots);
   assert.equal(await fs.readFile(selection.file, "utf8"), raw.replace("example", "local"));
+  const second = path.join(root, "second"); await fs.mkdir(second);
+  await fs.writeFile(path.join(second, "SKILL.md"), raw.replace("example", "second"));
+  const results = await Promise.allSettled([importPersonalSkill({project,source:second},roots),importPersonalSkill({project,source:second},roots)]);
+  assert.deepEqual(results.map(result => result.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(await fs.readFile(path.join(roots[0], "second", "SKILL.md"), "utf8"), raw.replace("example", "second"));
 });
 
 test("Windows imports a skill from a ZIP link", windows, async t => {
