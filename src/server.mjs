@@ -15,7 +15,7 @@ import { createRemoteImporter, isRemoteSource } from "./remote-import.mjs";
 
 const uri = "ui://skills-panel/project-skills.html";
 const mimeType = "text/html;profile=mcp-app";
-const server = new McpServer({ name: "skills-panel", title: "管理 Skills", version: "0.6.4" });
+const server = new McpServer({ name: "skills-panel", title: "管理 Skills", version: "0.6.5" });
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const appOnly = { ui: { visibility: ["app"] }, "openai/widgetAccessible": true };
 const location = { project:z.string(), contextId:z.string().optional() };

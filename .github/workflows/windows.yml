@@ -41,9 +41,10 @@ jobs:
           $manifestDir = Join-Path $models 'manifests/registry.ollama.ai/library/qwen2.5'
           $blobDir = Join-Path $models 'blobs'
           New-Item -ItemType Directory -Force $manifestDir, $blobDir | Out-Null
-          $manifest = (Invoke-WebRequest -Headers @{Accept='application/vnd.docker.distribution.manifest.v2+json'} -Uri 'https://registry.ollama.ai/v2/library/qwen2.5/manifests/3b').Content
-          [IO.File]::WriteAllText((Join-Path $manifestDir '3b'), $manifest, [Text.UTF8Encoding]::new($false))
-          $layer = ($manifest | ConvertFrom-Json).layers | Where-Object mediaType -eq 'application/vnd.ollama.image.model'
+          $manifestFile = Join-Path $manifestDir '3b'
+          curl.exe -fsSL -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' 'https://registry.ollama.ai/v2/library/qwen2.5/manifests/3b' -o $manifestFile
+          if ($LASTEXITCODE -ne 0) { throw 'Model manifest download failed.' }
+          $layer = @((Get-Content $manifestFile -Raw | ConvertFrom-Json).layers | Where-Object { $_.mediaType -eq 'application/vnd.ollama.image.model' })[0]
           $sha = $layer.digest.Split(':')[1]
           $blob = Join-Path $blobDir "sha256-$sha"
           curl.exe -fsSL "https://registry.ollama.ai/v2/library/qwen2.5/blobs/$($layer.digest)" -o $blob

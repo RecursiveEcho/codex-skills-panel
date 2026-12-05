@@ -1,6 +1,6 @@
 {
   "name": "skills-panel",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "将技能引用到文件夹，管理个人技能库，导入、删除、恢复并阅读完整说明。",
   "mcpServers": "./.mcp.json",
   "interface": {
