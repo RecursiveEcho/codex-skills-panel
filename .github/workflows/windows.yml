@@ -19,5 +19,37 @@ jobs:
       - run: '$dir = Join-Path $env:RUNNER_TEMP "codex-home"; New-Item -ItemType Directory -Force $dir | Out-Null; "CODEX_HOME=$dir" >> $env:GITHUB_ENV'
       - run: npm ci
       - run: npm install -g @openai/codex@0.174.0
-      - run: node --test test/windows.test.mjs
-      - run: node --test --test-name-pattern="Windows paths|panel hides" test/library.test.mjs test/panel-ui.test.mjs
+      - run: npm run build
+      - run: npm test
+  local-models:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python -m pip install uv==0.13.13
+      - name: Prepare the Qwen model in an isolated directory
+        shell: pwsh
+        run: |
+          $models = Join-Path $env:RUNNER_TEMP 'skills-models'
+          $manifestDir = Join-Path $models 'manifests/registry.ollama.ai/library/qwen2.5'
+          $blobDir = Join-Path $models 'blobs'
+          New-Item -ItemType Directory -Force $manifestDir, $blobDir | Out-Null
+          $manifest = (Invoke-WebRequest -Headers @{Accept='application/vnd.docker.distribution.manifest.v2+json'} -Uri 'https://registry.ollama.ai/v2/library/qwen2.5/manifests/3b').Content
+          [IO.File]::WriteAllText((Join-Path $manifestDir '3b'), $manifest, [Text.UTF8Encoding]::new($false))
+          $layer = ($manifest | ConvertFrom-Json).layers | Where-Object mediaType -eq 'application/vnd.ollama.image.model'
+          $sha = $layer.digest.Split(':')[1]
+          $blob = Join-Path $blobDir "sha256-$sha"
+          curl.exe -fsSL "https://registry.ollama.ai/v2/library/qwen2.5/blobs/$($layer.digest)" -o $blob
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $blob -Algorithm SHA256).Hash.ToLower() -ne $sha) { throw 'Model download failed verification.' }
+          "OLLAMA_MODELS=$models" >> $env:GITHUB_ENV
+      - run: npm run setup:translation
+      - run: node --test test/windows-model.test.mjs
+        env:
+          SKILLS_PANEL_MODEL_TEST: '1'

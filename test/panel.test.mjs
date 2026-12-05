@@ -9,6 +9,7 @@ import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { pathToFileURL } from "node:url";
 import { assignSkill, importPersonalSkill, managePersonalSkill, readSkill, scan, splitDocument } from "../src/skills.mjs";
 import { codexRequest } from "../src/codex.mjs";
+const linkType = process.platform === "win32" ? "junction" : "dir";
 
 test("adding a reference is idempotent and removing it preserves the source and its resources", async t => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "skills-panel-test-"));
@@ -71,12 +72,13 @@ test("personal import, removable project link, trash, restore and same-name prot
   assert.equal(await fs.readFile(original,"utf8"),raw);
   // Deleting a relative personal symlink only removes that library entry, then restores it verbatim.
   const alias=path.join(roots[0],"alias");const rel=path.relative(roots[0],source);
-  await fs.symlink(rel,alias,"dir");const aliasArgs={project,file:path.join(alias,"SKILL.md"),group:"personal"};
+  await fs.symlink(process.platform==="win32"?source:rel,alias,linkType);const aliasArgs={project,file:path.join(alias,"SKILL.md"),group:"personal"};
   d=await managePersonalSkill({...aliasArgs,action:"trash"},roots);
   const removed=d.skills.find(s=>s.group==="trash" && s.origin===alias);
   assert.ok(removed.linked);assert.equal(await fs.readFile(original,"utf8"),raw);
   await managePersonalSkill({project,file:removed.file,group:"trash",action:"restore"},roots);
-  assert.equal(await fs.readlink(alias),rel);
+  if(process.platform!=="win32")assert.equal(await fs.readlink(alias),rel);
+  assert.equal(await fs.realpath(alias),await fs.realpath(source));
 });
 
 test("an existing real project directory can be parked and restored; broken project links can be removed", async t => {
@@ -93,7 +95,7 @@ test("an existing real project directory can be parked and restored; broken proj
   d=await assignSkill({...context,group:"parked",file:parked.file,action:"add"});
   assert.equal(await fs.readFile(file,"utf8"),original); assert.ok(!d.skills.find(s=>s.file===file).linked);
   const broken=path.join(path.dirname(folder),"unavailable");
-  await fs.symlink(path.join(tmp,"absent"),broken,"dir");
+  await fs.symlink(path.join(tmp,"absent"),broken,linkType);
   const brokenArgs={...context,group:"project",file:path.join(broken,"SKILL.md")};
   assert.ok((await scan(project,store)).skills.find(s=>s.file===brokenArgs.file).missing);
   await assignSkill({...brokenArgs,action:"remove"}); await assert.rejects(fs.lstat(broken),{code:"ENOENT"});
@@ -105,7 +107,7 @@ test("writes do not go through a linked .agents directory", async t => {
   const project = path.join(root, "project"), outside = path.join(root, "other");
   const lib = path.join(root, "library"), file = path.join(lib, "outside-check", "SKILL.md");
   await Promise.all([fs.mkdir(project),fs.mkdir(outside),fs.mkdir(path.dirname(file),{recursive:true})]);
-  await fs.symlink(outside, path.join(project, ".agents"));
+  await fs.symlink(outside, path.join(project, ".agents"), linkType);
   await fs.writeFile(file, "---\nname: outside-check\ndescription: Fixture\n---\nOriginal");
   await assert.rejects(assignSkill({ project, library: lib, file: await fs.realpath(file), group:"library", action:"add" }), /本地目录/);
   assert.deepEqual(await fs.readdir(outside), []);

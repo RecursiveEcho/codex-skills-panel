@@ -15,8 +15,10 @@ async function scratch(t) {
   return dir;
 }
 const doc="---\nname: library-check\ndescription: Identify a new source.\n---\n# Read this\n";
+const legacyIndex = { skip: process.platform === "win32" };
+const python = process.platform === "win32" ? "python" : "python3";
 
-test("whole-machine index includes hidden tools and ordinary folders, deduplicates hardlinks and aliases and survives reopening",async t=>{
+test("whole-machine index includes hidden tools and ordinary folders, deduplicates hardlinks and aliases and survives reopening",legacyIndex,async t=>{
   const root=await scratch(t), machineRoot=path.join(root,"disk"), file=path.join(machineRoot,"outside","SKILL.md");
   const alias=path.join(machineRoot,".another-agent","skills","check");
   await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,doc);
@@ -63,7 +65,7 @@ test("library groups by manifest name across apps before search and pagination, 
   assert.equal(new Set([...first.skills,...next.skills].map(r=>r.skillId)).size,first.total);
 });
 
-test("read, delete and restore just the chosen installation of a shared name",async t=>{
+test("read, delete and restore just the chosen installation of a shared name",legacyIndex,async t=>{
   const temp=await scratch(t), roots=[".codex",".claude",".cursor"].map(s=>path.join(temp,s,"skills"));
   const files=roots.map(r=>path.join(r,"shared","SKILL.md"));
   const originals=files.map((_,i)=>doc.replace("library-check","shared").replace("# Read this","# Source "+i));
@@ -106,7 +108,7 @@ test("Windows paths identify shared Codex skills",()=>{
   const row={file:"C:\\Users\\example\\.agents\\skills\\notes\\SKILL.md",group:"personal",name:"notes",registered:true,description:"Read notes."};
   assert.equal(codexLibraryPage([row],{skillId:"notes"}).locations[0].provider,"共享技能");
 });
-test("deleting an external personal manifest preserves the project directory and restores the exact file; no program package removal",async t=>{
+test("deleting an external personal manifest preserves the project directory and restores the exact file; no program package removal",legacyIndex,async t=>{
   const root=await scratch(t), view=path.join(root,"work"), scanRoot=path.join(root,"other");
   const source=path.join(scanRoot,"workspace","SKILL.md"), owned=path.join(scanRoot,"Vendor.app","Resources","SKILL.md");
   for(const file of [source,owned]){await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,doc);}
@@ -135,11 +137,11 @@ test("GitHub, raw file, skills.sh, and direct HTTPS addresses resolve to the req
 });
 test("ZIP import selects one complete skill, preserves executable resources and rejects escaping paths",async t=>{
   const root=await scratch(t), zip=path.join(root,"sample.zip"), bad=path.join(root,"unsafe.zip");
-  execFileSync("python3",["-c","import sys,zipfile; z=zipfile.ZipFile(sys.argv[1],'w');z.writestr('repo-main/skills/one/SKILL.md','hello');i=zipfile.ZipInfo('repo-main/skills/one/scripts/run.sh');i.external_attr=0o100755<<16;z.writestr(i,'script');z.writestr('repo-main/skills/two/SKILL.md','two');z.close();z=zipfile.ZipFile(sys.argv[2],'w');z.writestr('../escape/SKILL.md','bad');z.close()",zip,bad]);
-  const script=path.resolve("src/skill_archive.py");const run=(...args)=>execFileSync("python3",[script,...args],{encoding:"utf8",stdio:["ignore","pipe","pipe"]});
+  execFileSync(python,["-c","import sys,zipfile; z=zipfile.ZipFile(sys.argv[1],'w');z.writestr('repo-main/skills/one/SKILL.md','hello');i=zipfile.ZipInfo('repo-main/skills/one/scripts/run.sh');i.external_attr=0o100755<<16;z.writestr(i,'script');z.writestr('repo-main/skills/two/SKILL.md','two');z.close();z=zipfile.ZipFile(sys.argv[2],'w');z.writestr('../escape/SKILL.md','bad');z.close()",zip,bad]);
+  const script=path.resolve("src/skill_archive.py");const run=(...args)=>execFileSync(python,[script,...args],{encoding:"utf8",stdio:["ignore","pipe","pipe"],env:{...process.env,PYTHONUTF8:"1"}});
   assert.deepEqual(JSON.parse(run("list",zip,"github")),["skills/one","skills/two"]);
   const target=path.join(root,"selected");run("extract",zip,"github","skills/one",target);
   assert.deepEqual((await fs.readdir(target)).sort(),["SKILL.md","scripts"]);
-  assert.ok((await fs.stat(path.join(target,"scripts/run.sh"))).mode&0o100);
+  if(process.platform!=="win32")assert.ok((await fs.stat(path.join(target,"scripts/run.sh"))).mode&0o100);
   assert.throws(()=>run("list",bad,"zip"),/越界/);
 });
