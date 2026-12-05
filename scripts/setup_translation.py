@@ -19,7 +19,7 @@ FILES = ["metadata.json", "README.md", "sentencepiece.model", "model/model.bin",
 def install(archive):
     DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
     DATA.chmod(0o700)
-    python = DATA / "venv/bin/python"
+    python = DATA / ("venv/Scripts/python.exe" if os.name == "nt" else "venv/bin/python")
     if not python.exists():
         subprocess.run(["uv", "venv", "--python", "3.12", str(python.parents[1])], check=True)
     subprocess.run(["uv", "pip", "install", "--only-binary", ":all:", "--python", str(python),

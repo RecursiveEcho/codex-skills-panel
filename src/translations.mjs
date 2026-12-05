@@ -18,7 +18,9 @@ function localWorker(dataDir, script, valid = v => typeof v === "string" && v.tr
   let process, active, idleTimer, reason = "";
   function stop() { clearTimeout(idleTimer); if (process) process.kill(); process = null; }
   function start() {
-    const child = spawn(path.join(dataDir, "venv/bin/python"), ["-B", "-u", script, dataDir], { stdio: ["pipe", "pipe", "pipe"] });
+    const python = os.platform() === "win32" ? "venv/Scripts/python.exe" : "venv/bin/python";
+    const child = spawn(path.join(dataDir, python), ["-B", "-u", script, dataDir],
+      { stdio: ["pipe", "pipe", "pipe"], env: { ...globalThis.process.env, PYTHONUTF8: "1" }, windowsHide: true });
     process = child; reason = "";
     const lines = createInterface({ input: child.stdout });
     function failed(error) {

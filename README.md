@@ -13,7 +13,7 @@
 
 ## 本地安装
 
-目前在 macOS 上开发和使用，其他平台尚未验证。准备 Node.js 22 或更新版本、npm、Python 3、Git 和支持插件的 Codex，在项目根目录运行：
+准备 Node.js 22 或更新版本、npm、Python 3、Git 和支持插件的 Codex。macOS 在项目根目录运行：
 
 ```bash
 npm install
@@ -24,13 +24,26 @@ codex plugin add skills-panel@local-skills-panel
 
 然后在 Codex 对话右侧的「打开」中选择「管理 Skills」。个人技能默认导入 `~/.codex/skills`，使用自定义 `CODEX_HOME` 时导入其对应的 `skills` 目录。
 
+### Windows
+
+在 Windows 上安装 Node.js、Python 3、Git 和 Codex CLI，并确认 PowerShell 中的 `node`、`python`、`git` 和 `codex` 命令可用。在项目根目录运行：
+
+```powershell
+npm install
+npm run build
+codex plugin marketplace add (Get-Location).Path
+codex plugin add skills-panel@local-skills-panel
+```
+
+重新打开 Codex，在对话右侧的「打开」中选择「管理 Skills」。Windows 使用目录联接引用技能，原文件保留在原处。Windows 版正在通过自动测试，Codex 侧栏尚未在真实 Windows 电脑上验证。
+
 本机中文翻译需要额外准备语言包和运行环境。安装 `uv` 和 Ollama 后，在项目根目录运行：
 
 ```bash
 npm run setup:translation
 ```
 
-该命令会准备本地翻译运行环境和语言包；如本机没有 `qwen2.5:3b`，还会通过 Ollama 下载它。
+该命令会准备本地翻译运行环境和语言包；如本机没有 `qwen2.5:3b`，还会通过 Ollama 下载它。Windows 上安装中文用途模型还需要 CMake 和 Visual Studio 的 C++ 桌面开发工具，首次安装会从源码编译 `llama-cpp-python`。
 
 ## 开发
 

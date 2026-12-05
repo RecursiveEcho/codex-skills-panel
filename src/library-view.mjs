@@ -61,7 +61,7 @@ export function codexLibraryPage(catalog, options, labels) {
     const prior=locations.get(row.file);
     if(prior && priority(prior)<=priority(row))continue;
     const source={project:"当前文件夹",inherited:"上级项目",plugin:"Codex 插件",system:"Codex 内置"}[row.group] ||
-      (row.file.includes("/.agents/skills/")?"共享技能":"Codex");
+      (row.file.replace(/\\/g,"/").includes("/.agents/skills/")?"共享技能":"Codex");
     locations.set(row.file,{...row,manifestName:row.manifestName || row.name,provider:source});
   }
   return groupedPage(locations.values(),options,labels);

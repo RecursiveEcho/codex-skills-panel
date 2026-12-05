@@ -3,7 +3,9 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { test } from "node:test";
+import { createRemoteImporter } from "../src/remote-import.mjs";
 import { assignSkill, importPersonalSkill, managePersonalSkill } from "../src/skills.mjs";
 import { createTranslations } from "../src/translations.mjs";
 
@@ -39,6 +41,30 @@ test("Windows imports, references, removes and restores skills without losing or
   await managePersonalSkill({ project, file: removed.file, group: "trash", action: "restore" }, roots);
   assert.equal(await fs.readFile(personal.file, "utf8"), raw + "Updated.\n");
   assert.equal(await fs.readFile(original, "utf8"), raw);
+  const local = path.join(project, ".agents", "skills", "local");
+  const parked = path.join(project, ".agents", "disabled-skills", "local");
+  await fs.mkdir(local); await fs.writeFile(path.join(local, "SKILL.md"), raw.replace("example", "local"));
+  await fs.mkdir(parked, { recursive: true }); await fs.writeFile(path.join(parked, "SKILL.md"), "occupied");
+  const selection = { project, file: path.join(local, "SKILL.md"), group: "project", action: "remove" };
+  await assert.rejects(assignSkill(selection, roots), /同名/);
+  assert.equal(await fs.readFile(selection.file, "utf8"), raw.replace("example", "local"));
+  assert.equal(await fs.readFile(path.join(parked, "SKILL.md"), "utf8"), "occupied");
+  await fs.rm(parked, { recursive: true });
+  state = await assignSkill(selection, roots);
+  const saved = state.skills.find(row => row.group === "parked" && row.name === "local");
+  await assignSkill({ project, file: saved.file, group: "parked", action: "add" }, roots);
+  assert.equal(await fs.readFile(selection.file, "utf8"), raw.replace("example", "local"));
+});
+
+test("Windows imports a skill from a ZIP link", windows, async t => {
+  const root = await temporary(t), zip = path.join(root, "skill.zip");
+  execFileSync("python", ["-c", "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1],'w'); z.writestr('skill/SKILL.md','example'); z.close()", zip]);
+  const originalFetch = globalThis.fetch, bytes = await fs.readFile(zip);
+  globalThis.fetch = async url => ({ ok: true, url: String(url), body: Readable.from([bytes]) });
+  const importer = createRemoteImporter(path.resolve("src/skill_archive.py"));
+  t.after(async () => { globalThis.fetch = originalFetch; await importer.close(); });
+  const content = await importer.use({ source: "https://example.test/skill.zip" }, folder => fs.readFile(path.join(folder, "SKILL.md"), "utf8"));
+  assert.equal(content, "example");
 });
 
 test("Windows runs its local translation worker with UTF-8", windows, async t => {

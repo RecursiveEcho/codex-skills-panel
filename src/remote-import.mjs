@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const run=promisify(execFile);
+const python=process.platform==="win32"?"python":"python3";
 const shorthand=/^[\w.-]+\/[\w.-]+$/;
 export function isRemoteSource(input){return /^https?:\/\//i.test(input)||shorthand.test(input);}
 export function remoteLocation(source) {
@@ -54,7 +55,7 @@ export function createRemoteImporter(archiveScript) {
       const format=loc.repo?"github":"zip";
       let choices;
       if(zip){
-        const {stdout}=await run("python3",[archiveScript,"list",file,format],{maxBuffer:8*1024*1024});
+        const {stdout}=await run(python,[archiveScript,"list",file,format],{maxBuffer:8*1024*1024,env:{...process.env,PYTHONUTF8:"1"}});
         choices=JSON.parse(stdout);
         if(origin.scope)choices=choices.includes(origin.scope)?[origin.scope]:choices.filter(p=>p.startsWith(origin.scope+"/"));
         if(loc.slug)choices=choices.filter(p=>path.posix.basename(p)===loc.slug);
@@ -76,7 +77,7 @@ export function createRemoteImporter(archiveScript) {
     prepared.delete(s.id);clearTimeout(s.timer);
     try {
       const folder=path.join(s.tmp,"skill");
-      if(s.zip){await fs.mkdir(folder);await run("python3",[archiveScript,"extract",s.file,s.format,picked,folder],{maxBuffer:1024*1024});}
+      if(s.zip){await fs.mkdir(folder);await run(python,[archiveScript,"extract",s.file,s.format,picked,folder],{maxBuffer:1024*1024,env:{...process.env,PYTHONUTF8:"1"}});}
       return await install(folder);
     }finally{await dispose(s);}
   }

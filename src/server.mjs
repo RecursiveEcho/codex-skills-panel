@@ -157,9 +157,14 @@ server.registerTool("manage_personal_skill", {
 server.registerTool("choose_skill_folder", {
   title: "选择要导入的技能文件夹", inputSchema: {}, annotations: readOnly, _meta: appOnly
 }, async () => {
-  if (process.platform !== "darwin") throw new Error("请填写技能文件夹或 SKILL.md 的路径。");
-  const script = 'try\nreturn POSIX path of (choose folder with prompt "选择直接包含 SKILL.md 的文件夹")\non error number -128\nreturn ""\nend try';
-  const { stdout } = await promisify(execFile)("/usr/bin/osascript", ["-e", script]);
+  let stdout;
+  if (process.platform === "win32") {
+    const script = '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = "选择直接包含 SKILL.md 的文件夹"; if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }';
+    ({ stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-STA", "-Command", script], { windowsHide: true }));
+  } else if (process.platform === "darwin") {
+    const script = 'try\nreturn POSIX path of (choose folder with prompt "选择直接包含 SKILL.md 的文件夹")\non error number -128\nreturn ""\nend try';
+    ({ stdout } = await promisify(execFile)("/usr/bin/osascript", ["-e", script]));
+  } else throw new Error("请填写技能文件夹或 SKILL.md 的路径。");
   return response({ path: stdout.trimEnd() }, "已关闭文件夹选择器");
 });
 const readPanel = async requested => ({

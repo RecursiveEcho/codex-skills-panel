@@ -7,8 +7,10 @@ const desktopBinary = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/Co
 
 // The same local Codex runtime resolves project config, disabled skills and plugin skills.
 export async function codexRequest(method, params) {
-  const binary = existsSync(desktopBinary) ? desktopBinary : "codex";
-  const child = spawn(binary, ["app-server", "--listen", "stdio://"], { cwd: homedir(), stdio: ["pipe", "pipe", "pipe"] });
+  const windows = process.platform === "win32";
+  const binary = windows ? "cmd.exe" : existsSync(desktopBinary) ? desktopBinary : "codex";
+  const args = windows ? ["/d", "/s", "/c", "codex app-server --listen stdio://"] : ["app-server", "--listen", "stdio://"];
+  const child = spawn(binary, args, { cwd: homedir(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   const output = createInterface({ input: child.stdout });
   let cause = "";
   let stderr = "";

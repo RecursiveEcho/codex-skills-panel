@@ -17,6 +17,7 @@ const projectSkills = project => path.join(project, ".agents", "skills");
 const parkedSkills = project => path.join(project, ".agents", "disabled-skills");
 const trashFolder = root => path.join(path.dirname(root), ".skills-panel-trash");
 const slugOf = row => path.basename(path.dirname(row.file));
+const folderPicker = ["darwin", "win32"].includes(process.platform);
 
 async function optionalStat(file, follow = true) {
   try { return follow ? await fs.stat(file) : await fs.lstat(file); }
@@ -121,7 +122,7 @@ export async function scan(projectPath, libraryPath = "", roots = personalRoots)
       ? 'Codex 配置中的 wire_api = "chat" 已不受支持。请改为 wire_api = "responses"，确认模型服务支持该接口后点「刷新」。'
       : "Codex 读取配置失败，暂时无法加载技能。请修复配置后点「刷新」。";
     return { project, library, skills: [], warnings: [], canAssign: false, importRoot: roots[0],
-      folderPicker: process.platform === "darwin", loadError: explanation + "\n" + (unsupportedApi && location ? "配置位置：" + location : detail) };
+      folderPicker, loadError: explanation + "\n" + (unsupportedApi && location ? "配置位置：" + location : detail) };
   }
   for (const item of report.errors || []) warnings.push([item.path, item.message].filter(Boolean).join(" · "));
   const personal = personalGroups.flat();
@@ -167,7 +168,7 @@ export async function scan(projectPath, libraryPath = "", roots = personalRoots)
     } else if (row.group !== "parked" && atParked.has(slugOf(row))) row.parked = true;
   }
   rows.sort((a, b) => a.name.localeCompare(b.name) || a.file.localeCompare(b.file));
-  return { project, library, skills: rows, warnings, canAssign, importRoot: roots[0], folderPicker: process.platform === "darwin" };
+  return { project, library, skills: rows, warnings, canAssign, importRoot: roots[0], folderPicker };
 }
 
 // The host's list decides membership. The project and trash also keep their local management entries.
@@ -207,8 +208,11 @@ async function writableFolder(project, folder) {
 async function moveWithoutReplacing(source, parent) {
   const dest = path.join(parent, path.basename(source));
   if (await optionalStat(dest, false)) throw new Error("同名技能已存在，保留了原目录：" + dest);
-  // macOS and Linux mv -n never replaces the destination, including across two panels.
-  await runFile("/bin/mv", ["-n", source, parent]);
+  // Both operations refuse to replace a destination created by another panel.
+  if (process.platform === "win32") {
+    await runFile("python", ["-c", "import os,sys; os.rename(sys.argv[1],sys.argv[2])", source, dest],
+      { env: { ...process.env, PYTHONUTF8: "1" } });
+  } else await runFile("/bin/mv", ["-n", source, parent]);
   if (await optionalStat(source, false)) throw new Error("目标目录同时发生了变化，请重新扫描。");
 }
 
@@ -237,7 +241,7 @@ export async function assignSkill(args, roots = personalRoots, machine) {
     if (skill.missing) throw new Error("找不到技能来源。");
     const target = await fs.realpath(source);
     const link = path.join(active, path.basename(source));
-    try { await fs.symlink(target, link, "dir"); }
+    try { await fs.symlink(target, link, process.platform === "win32" ? "junction" : "dir"); }
     catch (error) {
       if (error.code !== "EEXIST") throw error;
       if (!(await fs.lstat(link)).isSymbolicLink() || await fs.readlink(link) !== target) throw new Error("文件夹里已有同名技能。");

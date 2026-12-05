@@ -29,7 +29,7 @@ function unpack(result) {
 async function call(name, args = {}) { return unpack(await app.callServerTool({ name, arguments: args })); }
 function location() { return { project: catalog.project, contextId: catalog.contextId }; }
 function selection(row) { return { ...location(), file: row.file, group: row.group }; }
-function projectName() { return catalog.project.split("/").filter(Boolean).pop() || catalog.project || "暂未读取到当前文件夹"; }
+function projectName() { return catalog.project.split(/[\\/]/).filter(Boolean).pop() || catalog.project || "暂未读取到当前文件夹"; }
 function titleOf(row) { return row.zhName || knownTitle(row.name) || phrases.get(titleSource(row.name)) || row.name; }
 function descriptionOf(row) { return row.zhDescription || phrases.get(row.description?.trim()) || row.description || ""; }
 function rememberLabels(row) {
