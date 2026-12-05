@@ -26,7 +26,7 @@ codex plugin add skills-panel@local-skills-panel
 
 ### Windows
 
-在 Windows 上安装 Node.js、Python 3、Git 和 Codex CLI，并确认 PowerShell 中的 `node`、`python`、`git` 和 `codex` 命令可用。在项目根目录运行：
+在 Windows 上安装 Node.js、Python 3、Git 和 Codex CLI，并确认 PowerShell 中的 `node`、`python`、`git` 和 `codex` 命令可用。如果还没有 Codex CLI，可以运行 `npm install -g @openai/codex` 安装。然后在项目根目录运行：
 
 ```powershell
 npm install
@@ -37,13 +37,13 @@ codex plugin add skills-panel@local-skills-panel
 
 重新打开 Codex，在对话右侧的「打开」中选择「管理 Skills」。Windows 使用目录联接引用技能，原文件保留在原处。Windows 自动测试已覆盖技能管理和路径处理，Codex 侧栏尚未在真实 Windows 电脑上验证。
 
-本机中文翻译需要额外准备语言包和运行环境。安装 `uv` 和 Ollama 后，在项目根目录运行：
+本机中文翻译需要额外准备语言包和运行环境。安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和 [Ollama](https://ollama.com/download)，启动 Ollama 后，在项目根目录运行：
 
 ```bash
 npm run setup:translation
 ```
 
-该命令会准备本地翻译运行环境和语言包；如本机没有 `qwen2.5:3b`，还会通过 Ollama 下载它。Windows 上安装中文用途模型还需要 CMake 和 Visual Studio 的 C++ 桌面开发工具，首次安装会从源码编译 `llama-cpp-python`。
+该命令会准备本地翻译运行环境和语言包；如本机没有 `qwen2.5:3b`，还会通过 Ollama 下载它。Windows 上安装中文用途模型还需要 CMake 和 [Visual Studio C++ 构建工具](https://learn.microsoft.com/en-us/cpp/overview/acquire-msvc)，并选择「使用 C++ 的桌面开发」；首次安装会从源码编译 `llama-cpp-python`。
 
 ## 开发
 
