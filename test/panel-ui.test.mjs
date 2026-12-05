@@ -155,4 +155,32 @@ test("the panel hides stale counts during a config error and recovers automatica
   await settle();
   element("project-tab").onclick();
   assert.match(element("groups").textContent, /本文件夹\s+1/);
+
+  const projectless = { ...healthy, project: "", skills: [], canAssign: false,
+    notice: "暂未读取到当前对话的文件夹，仍可查看和管理个人技能库。" };
+  host.catalog = projectless;
+  vm.runInContext(bundle.outputFiles[0].text, context);
+  await settle();
+  assert.equal(element("library-tab").attributes["aria-pressed"], "true");
+  assert.match(element("library-status").textContent, /共 1 个技能/);
+  assert.match(element("warnings").textContent, /暂未读取到/);
+  element("project-tab").onclick();
+  assert.equal(element("primary-action").disabled, true);
+
+  let connected = false, earlyLibraryCalls = 0;
+  const callServerTool = host.callServerTool;
+  host.callServerTool = async function(request) {
+    if (!connected && request.name === "list_machine_skills") earlyLibraryCalls++;
+    return callServerTool.call(this, request);
+  };
+  host.connect = async function() {
+    this.ontoolresult({ structuredContent: this.catalog });
+    await Promise.resolve();
+    connected = true;
+  };
+  vm.runInContext(bundle.outputFiles[0].text, context);
+  await settle();
+  assert.equal(earlyLibraryCalls, 0);
+  assert.equal(element("library-tab").attributes["aria-pressed"], "true");
+  assert.match(element("library-status").textContent, /共 1 个技能/);
 });

@@ -1,7 +1,7 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 import { knownTitle, markdown, needsChinese, stringsFor, titleSource } from "./chinese-text.mjs";
 
-const app = new App({ name: "管理 Skills", version: "0.6.4" }, {});
+const app = new App({ name: "管理 Skills", version: "0.6.5" }, {});
 const el = id => document.getElementById(id);
 const labels = { project: "本文件夹", parked: "已从文件夹移出", inherited: "上级目录", broken:"失效的个人引用", trash: "回收站" };
 const order = { project:["project","parked","inherited"], candidates:["index"], library:["index","broken","trash"] };
@@ -9,7 +9,7 @@ const expanded = new Map();
 const phrases = new Map();
 let catalog, current, deleting, lastTrigger;
 let view = "project", raw = false, pending = false, revision = 0, lastScan = 0;
-let choosing=false, libraryPage, pageRequest=0, pageTimer, contextRequest=0, ticket="";
+let choosing=false, libraryPage, pageRequest=0, pageTimer, contextRequest=0, ticket="", connected=false, hostTimer;
 
 function message(text, error = false) {
   el("status").textContent = text;
@@ -63,8 +63,10 @@ function translateLabels(next) {
 }
 
 function applyCatalog(next) {
+  const first=!catalog;
   const changed=catalog && (next.project!==catalog.project || next.contextId!==catalog.contextId);
   const recovered=catalog?.loadError && !next.loadError;
+  if(first && !next.project && !next.loadError)view="library";
   if(changed || next.loadError){
     ++revision;closeConfirm();if(current)back();
     choosing=false;resetImport();el("import-form").hidden=true;el("query").value="";libraryPage=undefined;++pageRequest;clearTimeout(pageTimer);
@@ -77,7 +79,7 @@ function applyCatalog(next) {
   translateLabels(next);
   renderList();
   lastScan = Date.now();
-  if((changed || recovered) && !next.loadError && usesLibrary())loadPage();
+  if(connected && (first || changed || recovered) && !next.loadError && usesLibrary())loadPage();
 }
 function action(label, row, handler, css = "", disabled = false) {
   const button = node("button", label, "action " + css);
@@ -391,11 +393,15 @@ window.addEventListener("focus",refreshVisible);
 document.addEventListener("visibilitychange",refreshVisible);
 setInterval(()=>{if(!document.hidden && Date.now()-lastScan>16000)refreshVisible();},20000);
 function theme(ctx){if(ctx?.theme)document.documentElement.style.colorScheme=ctx.theme;}
-let connected=false, hostTimer;
 function hostRefresh(){clearTimeout(hostTimer);hostTimer=setTimeout(refreshVisible,100);}
 app.onhostcontextchanged=ctx=>{theme(ctx);if(connected)hostRefresh();};
 app.ontoolresult=result=>{
   try{const data=unpack(result);if(!Array.isArray(data.skills))return;if(!catalog){++contextRequest;applyCatalog(data);message("");}if(connected)hostRefresh();}
   catch(e){message(e.message,true);}
 };
-app.connect().then(()=>{connected=true;theme(app.getHostContext());return sync();}).catch(e=>message("连接本地技能服务失败："+e.message,true));
+app.connect().then(async()=>{
+  connected=true;theme(app.getHostContext());
+  const previousPageRequest=pageRequest;
+  await sync();
+  if(usesLibrary() && previousPageRequest===pageRequest)loadPage();
+}).catch(e=>message("连接本地技能服务失败："+e.message,true));
