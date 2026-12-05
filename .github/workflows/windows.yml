@@ -25,6 +25,8 @@ jobs:
       - run: codex plugin marketplace add (Get-Location).Path
       - run: codex plugin add skills-panel@local-skills-panel
       - run: npm test
+        env:
+          SKILLS_PANEL_INSTALLED_TEST: '1'
   local-models:
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest

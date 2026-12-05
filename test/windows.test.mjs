@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { test } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { createRemoteImporter } from "../src/remote-import.mjs";
 import { assignSkill, importPersonalSkill, managePersonalSkill } from "../src/skills.mjs";
 import { createTranslations } from "../src/translations.mjs";
@@ -15,6 +17,22 @@ async function temporary(t) {
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   return root;
 }
+
+test("Windows can open the installed plugin entry", { skip: process.platform !== "win32" || process.env.SKILLS_PANEL_INSTALLED_TEST !== "1" }, async () => {
+  const cache = path.join(process.env.CODEX_HOME, "plugins", "cache", "local-skills-panel", "skills-panel");
+  const [version] = await fs.readdir(cache);
+  const server = path.join(cache, version, "dist", "server.cjs");
+  assert.deepEqual(await fs.readFile(server), await fs.readFile("plugins/skills-panel/dist/server.cjs"));
+  const client = new Client({ name: "windows-installed-test", version: "1" });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [server], env: { ...process.env }, stderr: "pipe" }));
+  try {
+    const { tools } = await client.listTools();
+    const entry = tools.find(tool => tool.name === "open_skills_panel");
+    assert.deepEqual(entry._meta["openai/ui"].entrypoints, [{ type: "thread" }]);
+    const { contents } = await client.readResource({ uri: entry._meta.ui.resourceUri });
+    assert.match(contents[0].text, /管理技能库/);
+  } finally { await client.close(); }
+});
 
 test("Windows imports, references, removes and restores skills without losing originals", windows, async t => {
   const root = await temporary(t), project = path.join(root, "项目"), source = path.join(root, "incoming");
