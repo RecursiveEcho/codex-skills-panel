@@ -1,7 +1,9 @@
 name: Windows compatibility
 on:
   push:
-    branches: [windows-support]
+    branches: [main, windows-support]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +22,8 @@ jobs:
       - run: npm ci
       - run: npm install -g @openai/codex@0.174.0
       - run: npm run build
+      - run: codex plugin marketplace add (Get-Location).Path
+      - run: codex plugin add skills-panel@local-skills-panel
       - run: npm test
   local-models:
     if: github.event_name == 'workflow_dispatch'

@@ -13,7 +13,7 @@
 
 ## 本地安装
 
-准备 Node.js 22 或更新版本、npm、Python 3、Git 和支持插件的 Codex。macOS 在项目根目录运行：
+准备 Node.js 24 或更新版本、npm、Python 3、Git 和支持插件的 Codex。macOS 在项目根目录运行：
 
 ```bash
 npm install
@@ -35,7 +35,7 @@ codex plugin marketplace add (Get-Location).Path
 codex plugin add skills-panel@local-skills-panel
 ```
 
-重新打开 Codex，在对话右侧的「打开」中选择「管理 Skills」。Windows 使用目录联接引用技能，原文件保留在原处。Windows 版正在通过自动测试，Codex 侧栏尚未在真实 Windows 电脑上验证。
+重新打开 Codex，在对话右侧的「打开」中选择「管理 Skills」。Windows 使用目录联接引用技能，原文件保留在原处。Windows 自动测试已覆盖技能管理和路径处理，Codex 侧栏尚未在真实 Windows 电脑上验证。
 
 本机中文翻译需要额外准备语言包和运行环境。安装 `uv` 和 Ollama 后，在项目根目录运行：
 
