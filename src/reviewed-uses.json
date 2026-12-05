@@ -1,0 +1,349 @@
+{
+  "aigc-reduce": {
+    "title": "润色论文里的生硬表达",
+    "purpose": "保留段落原意，把重复、套话多或读着生硬的句子改得自然些。",
+    "sources": [
+      "5a30ad362e9b0d758a91a0c4"
+    ]
+  },
+  "batch-development": {
+    "title": "分批安排开发任务",
+    "purpose": "把已有开发计划按先后顺序排好，找出哪些任务可以同时开始。",
+    "sources": [
+      "815fb20672dd2895d57e2e9e"
+    ]
+  },
+  "bb-browser-sites": {
+    "title": "读网页和视频字幕",
+    "purpose": "打开知乎、哔哩哔哩、微信等网站，读取文章、搜索站内内容，或提取视频字幕。",
+    "sources": [
+      "bc84f6dd22ce1347235dcdd5"
+    ]
+  },
+  "choreograph": {
+    "title": "安排界面动画的先后",
+    "purpose": "让列表逐项出现，或让弹窗里的元素依次展开，调好每一步的时间和速度。",
+    "sources": [
+      "43fe249c97075b838baffac9"
+    ]
+  },
+  "codegraph": {
+    "title": "查函数调用和改动影响",
+    "purpose": "查一个函数在哪里定义、谁调用了它，改动它可能影响哪些代码。",
+    "sources": [
+      "85bc9eed28cfd1c8c64cd4b2"
+    ]
+  },
+  "computer-history": {
+    "title": "回顾最近的电脑操作",
+    "purpose": "根据这台电脑记录的近期活动，帮你回想刚才做过什么。",
+    "sources": [
+      "7cd030a2aecf796f08da79fe"
+    ]
+  },
+  "context-continuity": {
+    "title": "接着上次的进度做",
+    "purpose": "长任务中核对哪些事已经说定、哪些已经完成，换对话后也能接着做。",
+    "sources": [
+      "47f98161a44c2bceecb0256e"
+    ]
+  },
+  "context-shears": {
+    "title": "减少对话里重复的代码和日志",
+    "purpose": "查代码或排错时，只把有关的片段放进对话，避免反复读同一份文件或日志。",
+    "sources": [
+      "41bec2edf54496fb9a53c8ec"
+    ]
+  },
+  "create-statusline": {
+    "title": "自定义 Codex 终端状态栏",
+    "purpose": "在 Codex 命令行窗口底部显示你想随时查看的信息。",
+    "sources": [
+      "c571a18262940718d612713a"
+    ]
+  },
+  "cy-claw-proxy-recovery": {
+    "title": "检查和修复服务器代理",
+    "purpose": "检查 cy-claw 使用的 SakuraCat 代理，找出节点失效或访问 OpenAI 失败的原因。",
+    "sources": [
+      "4300ec8e2a1ae75d249bb52b"
+    ]
+  },
+  "documents": {
+    "title": "编辑和校对 Word 文档",
+    "purpose": "创建或修改 Word 文档，添加批注和修订，并逐页检查排版。",
+    "sources": [
+      "bbf84fa160e0e25a795265b1"
+    ]
+  },
+  "docx": {
+    "title": "制作和修改 Word 文档",
+    "purpose": "用现有 Word 文件或模板写文档，调整内容、格式和版式。",
+    "sources": [
+      "622e60ca3c82adf6866787ba"
+    ]
+  },
+  "ego-browser": {
+    "title": "让浏览器代你操作网页",
+    "purpose": "打开网页、填写表单、点击按钮、截图，或从页面提取需要的内容。",
+    "sources": [
+      "176bdb8f412c23370aa10d62"
+    ]
+  },
+  "emil-design-eng": {
+    "title": "改善按钮和弹窗的操作手感",
+    "purpose": "检查按钮按下、鼠标悬停或弹窗展开时的反馈，让操作更清楚、顺手。",
+    "sources": [
+      "6ed18ebecc501bb8fd346b43"
+    ]
+  },
+  "find-skills": {
+    "title": "找一个能办这件事的技能",
+    "purpose": "告诉它你想做什么，它会查找适用的现成技能，并帮你安装。",
+    "sources": [
+      "ae20b48793b11f5341a82473"
+    ]
+  },
+  "frontend-design": {
+    "title": "设计网页和应用界面",
+    "purpose": "制作网页或调整已有界面的字体、颜色和布局，让页面适合它的用途。",
+    "sources": [
+      "f6aca329665c9761de344b5e"
+    ]
+  },
+  "frontend-slides": {
+    "title": "制作可播放的网页幻灯片",
+    "purpose": "把主题或已有 PowerPoint 做成可在浏览器里播放、带动画的演示文稿。",
+    "sources": [
+      "426e4e223762ea851817a2a3"
+    ]
+  },
+  "gestures": {
+    "title": "做好拖动和滑动手势",
+    "purpose": "让抽屉、卡片等元素跟着手指移动，松手或中途改变方向时也能自然响应。",
+    "sources": [
+      "20c9a2ea621853fdd0276b7a"
+    ]
+  },
+  "hatch-pet": {
+    "title": "制作 Codex 动画宠物",
+    "purpose": "把角色图片做成 Codex 能使用的动画宠物，并检查各个动作的效果。",
+    "sources": [
+      "354fbcc4e96a9b0bfbe7bfdb"
+    ]
+  },
+  "hindsight-coding-agent": {
+    "title": "管理编程助手的项目记忆",
+    "purpose": "查看助手为项目记住了什么，调整记忆设置，或排查记忆功能的问题。",
+    "sources": [
+      "1a804b8a38227d2a11a52b7e"
+    ]
+  },
+  "html-ppt": {
+    "title": "把内容做成网页演示稿",
+    "purpose": "用现成模板制作可在浏览器播放的幻灯片，支持键盘翻页。",
+    "sources": [
+      "43c31da90abb211e1e138989"
+    ]
+  },
+  "imagegen": {
+    "title": "生成图片或修改现有图片",
+    "purpose": "描述你想要的画面来生成图片，或提供原图让它按要求修改。",
+    "sources": [
+      "f1c2ab6d5b6fd006084c5249"
+    ]
+  },
+  "impeccable": {
+    "title": "检查并改进界面设计",
+    "purpose": "检查页面和表单有没有难读、难找或难操作的地方，再调整布局和交互。",
+    "sources": [
+      "23ce251f1a712a04c627134e"
+    ]
+  },
+  "improve-animations": {
+    "title": "检查现有动画怎么改",
+    "purpose": "查看项目已有的动画，列出优先改进的地方和具体改法，供开发者实施。",
+    "sources": [
+      "634983953a35bba176278025"
+    ]
+  },
+  "openai-docs": {
+    "title": "查 Codex 用法和 OpenAI 开发文档",
+    "purpose": "查 Codex 功能在哪里、怎样配置或排错，也能帮新手查 OpenAI API 的用法。",
+    "sources": [
+      "6b83a239eadf6901aceffc68"
+    ]
+  },
+  "openyida": {
+    "title": "在宜搭搭建和修改应用",
+    "purpose": "用中文描述需要的业务应用、表单或页面，在宜搭里搭建或修改它。",
+    "sources": [
+      "ee63e695f5eb7fb38678ca71",
+      "2c202423a5611ca16688af77"
+    ]
+  },
+  "pdf": {
+    "title": "制作和检查 PDF",
+    "purpose": "创建或读取 PDF，检查每页的排版，也能处理可填写的 PDF 表单。",
+    "sources": [
+      "82af7795b00c47df7f1ed4ea"
+    ]
+  },
+  "personal-backend-growth-operator": {
+    "title": "练习 Java 后端和 AI 编程",
+    "purpose": "围绕具体项目学习 Java 后端和 AI 助手开发，读懂源码并练习实现功能。",
+    "sources": [
+      "7f4d9004c02a622ddf1df524"
+    ]
+  },
+  "playwright": {
+    "title": "用浏览器实际测试网页",
+    "purpose": "在真实浏览器里打开页面、填写表单和点击按钮，通过截图或页面内容检查结果。",
+    "sources": [
+      "a81d91c721c00bfe6e5f2a71"
+    ]
+  },
+  "presentations": {
+    "title": "制作和修改演示文稿",
+    "purpose": "从头制作演示稿，或按要求修改已有的 PowerPoint、Google 幻灯片和模板。",
+    "sources": [
+      "eed82438df40fe085a43d46f"
+    ]
+  },
+  "project-handoff": {
+    "title": "把项目进度交给新对话",
+    "purpose": "把已确定的做法、完成的工作和下一步整理好，让新对话能接着做。",
+    "sources": [
+      "4d6933ffca15800b1c299ced"
+    ]
+  },
+  "remotion-best-practices": {
+    "title": "查用 Remotion 做视频的方法",
+    "purpose": "根据你正在做的视频效果，找到对应的 Remotion 制作说明。",
+    "sources": [
+      "4f1b24826f5eae63b70b44a4"
+    ]
+  },
+  "reverse-engineer-anything": {
+    "title": "分析已打包的软件",
+    "purpose": "从应用安装包、固件或实际运行记录中找证据，弄清软件的某个功能怎样工作。",
+    "sources": [
+      "49c82d19efacdde1a80224a0"
+    ]
+  },
+  "review-agent": {
+    "title": "审查代码改动",
+    "purpose": "阅读指定的代码改动，指出可能引起错误的地方，并说明具体原因。",
+    "sources": [
+      "a6ffa552a16af07b416c3fe1"
+    ]
+  },
+  "skill-creator": {
+    "title": "编写或更新自己的技能",
+    "purpose": "把一项重复要做的事写成 Codex 能使用的技能，并配好所需说明和文件。",
+    "sources": [
+      "7d7e211eb5867130a0288b35"
+    ]
+  },
+  "skill-installer": {
+    "title": "把现成技能装进 Codex",
+    "purpose": "从技能目录或指定的 GitHub 仓库安装技能，让 Codex 可以使用。",
+    "sources": [
+      "70e761fea891cb94790c9b66"
+    ]
+  },
+  "spreadsheets": {
+    "title": "制作表格、公式和图表",
+    "purpose": "创建或修改 Excel 和 Google 表格，整理数据、计算公式或生成图表。",
+    "sources": [
+      "613ff2318ce2f51fa5ffddf7"
+    ]
+  },
+  "excel-live-control": {
+    "title": "操作正在打开的 Excel 表格",
+    "purpose": "通过 Excel 加载项连接当前工作簿，直接查看或修改其中的数据。",
+    "sources": [
+      "4a607bca0d05cb18bd3aa393"
+    ]
+  },
+  "tabbit": {
+    "title": "用 Tabbit 浏览器操作网页",
+    "purpose": "在 Tabbit 里打开页面、查看内容，或代你点击和输入。",
+    "sources": [
+      "3b3a5a2dfc68a71952063cfc"
+    ]
+  },
+  "template-creator": {
+    "title": "把现有文件做成可复用模板",
+    "purpose": "从已有文档、演示稿或表格中提取样式和结构，下次可以照同一版式生成新文件。",
+    "sources": [
+      "1791f4ef6d13a652a3b38868"
+    ]
+  },
+  "visualize": {
+    "title": "用图表演示一个问题",
+    "purpose": "把比较、过程或假设画成可交互的图，让你改变条件后直接看结果。",
+    "sources": [
+      "7155b2e45e9fcd506ab6801c"
+    ]
+  },
+  "xlsx": {
+    "title": "整理和修改 Excel 表格",
+    "purpose": "读取、修改或生成 Excel 文件，清理数据、添加公式或调整表格格式。",
+    "sources": [
+      "efd008c86ccd7afe9019af48"
+    ]
+  },
+  "pptx": {
+    "title": "制作和修改 PowerPoint",
+    "purpose": "创建、合并或拆分演示文稿，也能从已有幻灯片提取文字和演讲者备注。",
+    "sources": [
+      "65b1ec16c39d0adc72222918"
+    ]
+  },
+  "figma-implement-design": {
+    "title": "把 Figma 设计稿做成网页界面",
+    "purpose": "根据 Figma 设计稿编写界面代码，尽量还原原稿的布局和样式。",
+    "sources": [
+      "2d902ee38c6b7343083e812a"
+    ]
+  },
+  "gh-fix-ci": {
+    "title": "查 GitHub 自动检查为什么失败",
+    "purpose": "读取 GitHub Actions 的运行日志，找出失败原因，列出修复方案，等你确认后再改代码。",
+    "sources": [
+      "16fd7b86f689dfae60193221"
+    ]
+  },
+  "sentry": {
+    "title": "查看 Sentry 里的线上报错",
+    "purpose": "读取 Sentry 记录的错误和事件，帮你了解最近线上出了哪些问题。",
+    "sources": [
+      "fa0c18e90cac2353f632198a",
+      "ca14d04231fabec5663f2f98"
+    ]
+  },
+  "skill-manager-installer": {
+    "title": "安装和更新个人技能",
+    "purpose": "把指定技能装到个人技能库，或更新已有版本，并补上中文说明和依赖信息。",
+    "sources": [
+      "85bc5b75f754b49ab90580c0"
+    ]
+  },
+  "theme-factory": {
+    "title": "为文档和幻灯片选字体配色",
+    "purpose": "选一套搭配好的字体和颜色，应用到你正在制作的内容里。",
+    "sources": [
+      "9aa4a2532928dad24ffe2189",
+      "35f48ac45701d5cd5a230144"
+    ]
+  },
+  "playwright-cli": {
+    "title": "用命令操作浏览器",
+    "purpose": "通过命令打开网页、填写表单或点击按钮，检查页面是否按预期工作。",
+    "sources": [
+      "959e7742a17c29a646eaecef",
+      "c95e8f7ddfbabd6bc22701a5"
+    ]
+  }
+}

@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { pathToFileURL } from "node:url";
+import { assignSkill, importPersonalSkill, managePersonalSkill, readSkill, scan, splitDocument } from "../src/skills.mjs";
+import { codexRequest } from "../src/codex.mjs";
+
+test("adding a reference is idempotent and removing it preserves the source and its resources", async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "skills-panel-test-"));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  const project = await fs.realpath(tmp), library = path.join(project, "library");
+  const src = path.join(library, "my-skill"), sourceFile = path.join(src, "SKILL.md");
+  const raw = "---\nname: my-skill\ndescription: >\n  First line\n  second line.\n---\n# Quick check\n\n1. Read the input.\n";
+  await fs.mkdir(path.join(src, "references"), { recursive: true });
+  await fs.writeFile(sourceFile, raw); await fs.writeFile(path.join(src, "references", "tip.txt"), "Keep me");
+  const args = { project, library, file: sourceFile, group: "library" };
+  const before = await scan(project, library);
+  assert.equal(before.skills.find(s => s.file === sourceFile).description, "First line second line.\n");
+  const first = await readSkill(args);
+  assert.equal(first.raw, raw); assert.match(first.body, /^# Quick check/);
+  let state = await assignSkill({ ...args, action: "add" });
+  let own = state.skills.find(s => s.group === "project" && s.name === "my-skill");
+  assert.equal(own.linked, true);
+  assert.ok((await fs.lstat(path.dirname(own.file))).isSymbolicLink());
+  assert.equal(await fs.realpath(own.file), await fs.realpath(sourceFile));
+  assert.equal((await assignSkill({ ...args, action: "add" })).skills.filter(s => s.group === "project").length, 1);
+  await fs.appendFile(sourceFile, "Updated at the source.\n");
+  assert.match((await readSkill({ project, library, file: own.file, group: "project" })).raw, /Updated at the source/);
+  assert.equal(await fs.readFile(path.join(path.dirname(own.file), "references", "tip.txt"), "utf8"), "Keep me");
+  state = await assignSkill({ project, library, file: own.file, group: "project", action: "remove" });
+  assert.equal(await fs.readFile(sourceFile, "utf8"), raw + "Updated at the source.\n");
+  assert.ok(!state.skills.some(s => s.group === "project" && s.name === "my-skill"));
+  await assert.rejects(readSkill({ ...args, file: path.join(project, "anything.txt") }), /刷新/);
+});
+
+test("personal import, removable project link, trash, restore and same-name protection", async t => {
+  const tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "skills-panel-personal-")));
+  t.after(() => fs.rm(tmp, {recursive:true,force:true}));
+  const project = path.join(tmp, "Downloads"), source = path.join(tmp, "incoming");
+  const roots = [path.join(tmp, "personal", "skills")], slug = "panel-fixture";
+  const original = path.join(source, "SKILL.md"), imported = path.join(roots[0], slug, "SKILL.md");
+  const link = path.join(project, ".agents", "skills", slug), homeFile = path.join(link, "SKILL.md");
+  const raw = "---\nname: panel-fixture\ndescription: Example skill\n---\n# Instructions\n";
+  await fs.mkdir(project); await fs.mkdir(path.join(source, "scripts"), {recursive:true});
+  await fs.writeFile(original, raw); await fs.writeFile(path.join(source,"scripts","fixture.txt"),"resource");
+  await assert.rejects(importPersonalSkill({project,source:project}, roots), /SKILL.md/);
+  let d = await importPersonalSkill({project,source:original}, roots);
+  const item = (group) => d.skills.find(s=>s.name===slug && s.group===group);
+  const selected = group => ({project, file:item(group).file,group});
+  assert.equal(item("personal").file,imported); assert.equal(await fs.readFile(imported,"utf8"),raw);
+  assert.equal(await fs.readFile(path.join(path.dirname(imported),"scripts","fixture.txt"),"utf8"),"resource");
+  await assert.rejects(importPersonalSkill({project,source},roots),/同名/);
+  d=await assignSkill({...selected("personal"),action:"add"},roots);
+  assert.equal(await fs.realpath(link),path.dirname(imported)); assert.ok(item("personal").assigned);
+  await assert.rejects(managePersonalSkill({...selected("project"),action:"trash"},roots),/个人技能库/);
+  d=await managePersonalSkill({...selected("personal"),action:"trash"},roots);
+  assert.equal(item("personal"),undefined); assert.ok(item("project").missing); assert.ok(item("trash"));
+  assert.ok((await fs.lstat(link)).isSymbolicLink()); await assert.rejects(fs.stat(imported),{code:"ENOENT"});
+  await fs.mkdir(path.dirname(imported)); await fs.writeFile(imported,raw+"occupied");
+  await assert.rejects(managePersonalSkill({...selected("trash"),action:"restore"},roots),/同名/);
+  assert.equal(await fs.readFile(imported,"utf8"),raw+"occupied"); await fs.rm(path.dirname(imported),{recursive:true});
+  d=await managePersonalSkill({...selected("trash"),action:"restore"},roots);
+  assert.equal(item("trash"),undefined); assert.equal(await fs.readFile(homeFile,"utf8"),raw);
+  d=await assignSkill({...selected("project"),action:"remove"},roots);
+  assert.equal(item("project"),undefined); assert.equal(await fs.readFile(imported,"utf8"),raw);
+  assert.equal(await fs.readFile(original,"utf8"),raw);
+  // Deleting a relative personal symlink only removes that library entry, then restores it verbatim.
+  const alias=path.join(roots[0],"alias");const rel=path.relative(roots[0],source);
+  await fs.symlink(rel,alias,"dir");const aliasArgs={project,file:path.join(alias,"SKILL.md"),group:"personal"};
+  d=await managePersonalSkill({...aliasArgs,action:"trash"},roots);
+  const removed=d.skills.find(s=>s.group==="trash" && s.origin===alias);
+  assert.ok(removed.linked);assert.equal(await fs.readFile(original,"utf8"),raw);
+  await managePersonalSkill({project,file:removed.file,group:"trash",action:"restore"},roots);
+  assert.equal(await fs.readlink(alias),rel);
+});
+
+test("an existing real project directory can be parked and restored; broken project links can be removed", async t => {
+  const tmp=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"skills-panel-legacy-")));
+  t.after(()=>fs.rm(tmp,{recursive:true,force:true}));
+  const project=path.join(tmp,"project"), store=path.join(tmp,"store"), folder=path.join(project,".agents","skills","legacy");
+  const original="---\nname: legacy\ndescription: Local\n---\nUnpublished edits.";
+  await fs.mkdir(folder,{recursive:true}); await fs.writeFile(path.join(folder,"SKILL.md"),original);
+  await fs.mkdir(path.join(store,"legacy"),{recursive:true});await fs.writeFile(path.join(store,"legacy","SKILL.md"),original);
+  const context={project,library:store};const file=path.join(folder,"SKILL.md");
+  await assert.rejects(assignSkill({...context,group:"library",file:path.join(store,"legacy","SKILL.md"),action:"add"}),/同名/);
+  let d=await assignSkill({...context,group:"project",file,action:"remove"});
+  const parked=d.skills.find(s=>s.group==="parked" && s.name==="legacy");
+  d=await assignSkill({...context,group:"parked",file:parked.file,action:"add"});
+  assert.equal(await fs.readFile(file,"utf8"),original); assert.ok(!d.skills.find(s=>s.file===file).linked);
+  const broken=path.join(path.dirname(folder),"unavailable");
+  await fs.symlink(path.join(tmp,"absent"),broken,"dir");
+  const brokenArgs={...context,group:"project",file:path.join(broken,"SKILL.md")};
+  assert.ok((await scan(project,store)).skills.find(s=>s.file===brokenArgs.file).missing);
+  await assignSkill({...brokenArgs,action:"remove"}); await assert.rejects(fs.lstat(broken),{code:"ENOENT"});
+});
+
+test("writes do not go through a linked .agents directory", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "skills-panel-links-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const project = path.join(root, "project"), outside = path.join(root, "other");
+  const lib = path.join(root, "library"), file = path.join(lib, "outside-check", "SKILL.md");
+  await Promise.all([fs.mkdir(project),fs.mkdir(outside),fs.mkdir(path.dirname(file),{recursive:true})]);
+  await fs.symlink(outside, path.join(project, ".agents"));
+  await fs.writeFile(file, "---\nname: outside-check\ndescription: Fixture\n---\nOriginal");
+  await assert.rejects(assignSkill({ project, library: lib, file: await fs.realpath(file), group:"library", action:"add" }), /本地目录/);
+  assert.deepEqual(await fs.readdir(outside), []);
+});
+
+test("installed-format server advertises one thread entry, serves HTML and reads real Markdown through MCP", async t => {
+  const serverPath = path.resolve("plugins/skills-panel/dist/server.cjs");
+  const client = new Client({ name: "panel-test", version: "1" });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], stderr: "pipe" }));
+  t.after(() => client.close());
+  const { tools } = await client.listTools();
+  const entry = tools.find(tool => tool.name === "open_skills_panel");
+  assert.equal(entry.title, "管理 Skills");
+  assert.deepEqual(entry._meta["openai/ui"].entrypoints,[{type:"thread"}]);
+  const { contents } = await client.readResource({ uri: entry._meta.ui.resourceUri });
+  assert.equal(contents[0].mimeType,"text/html;profile=mcp-app");
+  assert.match(contents[0].text, /查看原文/);
+  assert.match(contents[0].text, /管理技能库/);
+  assert.doesNotMatch(contents[0].text, /id="folders"|id="project-form"/);
+  assert.ok(tools.some(tool=>tool.name==="import_personal_skill"));
+  assert.ok(tools.some(tool=>tool.name==="manage_personal_skill"));
+  const project = await fs.mkdtemp(path.join(os.tmpdir(),"skills-panel-mcp-"));
+  t.after(() => fs.rm(project, {recursive:true,force:true}));
+  const folder = path.join(project,".agents","skills","panel-check");
+  await fs.mkdir(folder,{recursive:true});
+  const body = "---\nname: panel-check\ndescription: A smoke check.\n---\n# Original\n";
+  await fs.writeFile(path.join(folder,"SKILL.md"),body);
+  const listing = await client.callTool({name:"list_project_skills",arguments:{project}});
+  assert.ok(!listing.isError);
+  const row = listing.structuredContent.skills.find(s=>s.name==="panel-check"&&s.group==="project");
+  const doc = await client.callTool({name:"read_project_skill",arguments:{project,file:row.file,group:row.group}});
+  assert.equal(doc.structuredContent.raw,body);
+  const foreign=path.join(project,".gemini","skills","panel-check","SKILL.md");
+  await fs.mkdir(path.dirname(foreign),{recursive:true});await fs.writeFile(foreign,body);
+  const list=async args=>(await client.callTool({name:"list_machine_skills",arguments:{project,...args}})).structuredContent;
+  const native=(await codexRequest("skills/list",{cwds:[project],forceReload:true})).data[0].skills;
+  const ids=await Promise.all(native.map(async skill=>{
+    const {meta}=splitDocument(await fs.readFile(skill.path,"utf8"));return String(meta.name||skill.name).trim().normalize("NFC").toLowerCase();
+  }));
+  assert.equal((await list({refresh:true,includeArchived:true})).total,new Set(ids).size);
+  assert.ok(!(await list({skillId:"panel-check"})).locations.some(r=>r.file===foreign));
+  assert.equal((await list({query:foreign,candidates:true})).matched,0);
+  for(const group of ["machine","library","personal"]){
+    const bad={project,group,file:foreign,library:path.dirname(path.dirname(foreign))};
+    assert.equal((await client.callTool({name:"read_project_skill",arguments:bad})).isError,true);
+    assert.equal((await client.callTool({name:"manage_personal_skill",arguments:{...bad,action:"trash"}})).isError,true);
+  }
+  assert.equal(await fs.readFile(foreign,"utf8"),body);
+});
+
+test("sidebar rebinds to changing host roots and refuses assignments from the previous chat folder", async t=>{
+  const temp=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"skills-chat-switch-")));
+  t.after(()=>fs.rm(temp,{recursive:true,force:true}));
+  const a=path.join(temp,"project-a"), b=path.join(temp,"project-b");
+  await Promise.all([fs.mkdir(a),fs.mkdir(b)]);
+  let active=a;
+  const client=new Client({name:"roots-host",version:"1"},{capabilities:{roots:{listChanged:true}}});
+  client.setRequestHandler(ListRootsRequestSchema,async()=>({roots:active?[{uri:pathToFileURL(active).href}]:[]}));
+  await client.connect(new StdioClientTransport({command:process.execPath,args:[path.resolve("plugins/skills-panel/dist/server.cjs")],stderr:"pipe"}));
+  t.after(()=>client.close());
+  const context=async()=>(await client.callTool({name:"skills_context",arguments:{}})).structuredContent;
+  assert.equal((await context()).project,a);active=b;assert.equal((await context()).project,b);
+  const stale=await client.callTool({name:"set_project_skill",arguments:{project:a,file:path.join(a,"missing","SKILL.md"),group:"personal",action:"add"}});
+  assert.equal(stale.isError,true);assert.match(stale.content[0].text,/文件夹已切换/);
+  active=a;assert.equal((await context()).project,a);
+  active="";const detached=await context();assert.equal(detached.project,"");assert.equal(detached.canAssign,false);assert.ok(Array.isArray(detached.skills));
+});

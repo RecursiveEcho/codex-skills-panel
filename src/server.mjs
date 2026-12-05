@@ -1,0 +1,152 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+import { codexRequest } from "./codex.mjs";
+import { assignSkill, codexCatalog, directory, importPersonalSkill, managePersonalSkill, readSkill, scan } from "./skills.mjs";
+import { createTranslations } from "./translations.mjs";
+import { stringsFor } from "./chinese-text.mjs";
+import { codexLibraryPage } from "./library-view.mjs";
+import { createRemoteImporter, isRemoteSource } from "./remote-import.mjs";
+
+const uri = "ui://skills-panel/project-skills-v6.html";
+const mimeType = "text/html;profile=mcp-app";
+const server = new McpServer({ name: "skills-panel", title: "管理 Skills", version: "0.6.0" });
+const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+const appOnly = { ui: { visibility: ["app"] }, "openai/widgetAccessible": true };
+const location = { project:z.string(), contextId:z.string().optional() };
+const selection = { ...location, file:z.string().min(1), group:z.enum(["personal","project","inherited","plugin","system","parked","trash"]) };
+const response = (data, label) => ({ content: [{ type: "text", text: label }], structuredContent: data });
+let translations;
+function chinese() {
+  return translations ??= createTranslations({ script: path.join(path.dirname(process.argv[1]), "translate.py") });
+}
+let recent;
+const catalogResult = (data, label) => {
+  recent={data:codexCatalog(data),at:Date.now()};
+  return response(chinese().catalog(recent.data),label);
+};
+const importer=createRemoteImporter(path.join(path.dirname(process.argv[1]),"skill_archive.py"));
+process.stdin.once("end",()=>{importer.close().catch(()=>{});translations?.close();});
+const threadOf=extra=>extra._meta?.thread_id || extra._meta?.threadId || "";
+async function checkContext(args,extra,requireFolder=false){
+  const id=threadOf(extra);
+  if(args.contextId && args.contextId!==id)throw Error("当前聊天已切换，请在新文件夹重新操作。");
+  if(id || server.server.getClientCapabilities()?.roots) {
+    const actual=await initialProject(extra);
+    if(actual!==args.project)throw Error("当前聊天文件夹已切换，请在新文件夹重新操作。");
+    if(requireFolder && !actual)throw Error("当前聊天没有关联本地项目。");
+  }else if(requireFolder)throw Error("当前聊天没有关联本地项目。");
+}
+
+async function initialProject(extra) {
+  const id = threadOf(extra);
+  if (typeof id === "string" && id) {
+    const { thread } = await codexRequest("thread/read", { threadId: id, includeTurns: false });
+    if (thread?.cwd) return directory(thread.cwd);
+  }
+  if (server.server.getClientCapabilities()?.roots) {
+    const { roots } = await server.server.listRoots({}, { timeout: 2500 });
+    if (roots.length === 1 && roots[0].uri.startsWith("file:")) return directory(fileURLToPath(roots[0].uri));
+  }
+  return "";
+}
+
+async function openPanel(_args, extra) {
+  let project = "";
+  let notice = "";
+  try { project = await initialProject(extra); }
+  catch (error) { notice = "未能读取当前对话目录：" + error.message; }
+  const data=await scan(project);
+  return catalogResult({...data,contextId:threadOf(extra),notice},project ? "当前聊天文件夹："+project : "当前聊天没有关联项目");
+
+}
+
+server.registerTool("open_skills_panel", {
+  title: "管理 Skills", description: "在当前对话侧栏打开项目技能列表和完整 SKILL.md。", inputSchema: {},
+  annotations: { ...readOnly, title: "管理 Skills" },
+  _meta: { ui: { resourceUri: uri }, "openai/ui": { entrypoints: [{ type: "thread" }] }, "openai/widgetAccessible": true }
+}, openPanel);
+server.registerTool("skills_context", {
+  title: "读取当前项目", inputSchema: {}, annotations: readOnly, _meta: appOnly
+}, openPanel);
+server.registerTool("list_project_skills", {
+  title: "扫描项目技能", inputSchema: location, annotations: readOnly, _meta: appOnly
+}, async (args,extra) => {await checkContext(args,extra);return catalogResult(await scan(args.project),"已更新 Codex 技能");});
+server.registerTool("read_project_skill", {
+  title: "阅读 SKILL.md", inputSchema: {...selection,purposeOnly:z.boolean().optional()}, annotations: readOnly, _meta: appOnly
+}, async (args,extra) => {
+  await checkContext(args,extra);
+  const doc=await readSkill({...args,codexOnly:true});
+  const purpose=chinese().purposes.warm([doc],true);
+  if(args.purposeOnly){
+    const {zhName,zhDescription,hasPurpose}=chinese().labels(doc);
+    return response({zhName,zhDescription,hasPurpose,purpose},"已读取中文用途");
+  }
+  return response({...chinese().document(doc),purpose}, "已读取技能和中文阅读视图");
+});
+// Keep the tool identifier for panels opened before the catalog was scoped to Codex.
+server.registerTool("list_machine_skills", {
+  title:"搜索 Codex 技能",inputSchema:{...location,query:z.string().optional(),offset:z.number().int().nonnegative().optional(),
+    skillId:z.string().optional(),candidates:z.boolean().optional(),refresh:z.boolean().optional()},
+  annotations:readOnly,_meta:appOnly
+}, async (args,extra)=>{
+  await checkContext(args,extra);
+  if(args.refresh || !recent || recent.data.project!==args.project || Date.now()-recent.at>18000)
+    recent={data:codexCatalog(await scan(args.project)),at:Date.now()};
+  const result=codexLibraryPage(recent.data.skills,args,chinese().labels);
+  if(result.skills){
+    result.chinese=chinese().purposes.warm(result.skills,true);
+    chinese().request(result.skills.filter(r=>!r.hasPurpose).flatMap(stringsFor),false).catch(()=>{});
+  }
+  return response(result,"已读取当前 Codex 的技能和引用位置");
+});
+server.registerTool("translate_skill_text", {
+  title: "在本机翻译技能说明", inputSchema: { texts: z.array(z.string()).min(1).max(64) },
+  annotations: readOnly, _meta: appOnly
+}, async ({ texts }) => response({ values: await chinese().request(texts) }, "已读取中文译文"));
+server.registerTool("set_project_skill", {
+  title: "更改项目技能分配",
+  description: "把已有技能以目录引用添加到当前文件夹，解除引用，或移出、恢复已有的项目技能目录。",
+  inputSchema: { ...selection, action: z.enum(["add", "remove"]) }, _meta: appOnly,
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+}, async (args,extra) => {
+  await checkContext(args,extra,true);
+  return catalogResult(await assignSkill({...args,codexOnly:true}),"已更新项目技能");
+});
+server.registerTool("import_personal_skill", {
+  title:"导入技能",description:"从本地或公开 GitHub 仓库、HTTPS 链接导入技能。",
+  inputSchema:{...location,source:z.string().min(1),ticket:z.string().optional(),choice:z.string().optional()}, _meta:appOnly,
+  annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true}
+},async (args,extra)=>{
+  await checkContext(args,extra);
+  const install=async source=>catalogResult(await importPersonalSkill({...args,source}),"已导入个人技能库");
+  if(!isRemoteSource(args.source))return install(args.source);
+  const result=await importer.use(args,install);
+  return result.choices?response(result,"仓库里有多个技能，请选择要导入的一个"):result;
+});
+server.registerTool("manage_personal_skill", {
+  title: "删除或恢复个人技能", description: "把个人技能库中的条目移至可恢复的回收站，或恢复到原来的位置。",
+  inputSchema: { ...selection, action: z.enum(["trash", "restore"]) }, _meta: appOnly,
+  annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }
+}, async (args,extra) => {
+  await checkContext(args,extra);
+  return catalogResult(await managePersonalSkill({...args,codexOnly:true}),"已更新技能库");
+});
+server.registerTool("choose_skill_folder", {
+  title: "选择要导入的技能文件夹", inputSchema: {}, annotations: readOnly, _meta: appOnly
+}, async () => {
+  if (process.platform !== "darwin") throw new Error("请填写技能文件夹或 SKILL.md 的路径。");
+  const script = 'try\nreturn POSIX path of (choose folder with prompt "选择直接包含 SKILL.md 的文件夹")\non error number -128\nreturn ""\nend try';
+  const { stdout } = await promisify(execFile)("/usr/bin/osascript", ["-e", script]);
+  return response({ path: stdout.trimEnd() }, "已关闭文件夹选择器");
+});
+server.registerResource("项目技能面板", uri, { mimeType }, async () => ({
+  contents: [{ uri, mimeType, text: await fs.readFile(path.join(path.dirname(process.argv[1]), "panel.html"), "utf8"),
+    _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } } }]
+}));
+server.connect(new StdioServerTransport()).catch(error => { console.error(error.message); process.exitCode = 1; });

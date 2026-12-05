@@ -1,0 +1,12 @@
+{
+  "name": "skills-panel",
+  "version": "0.6.0",
+  "description": "将技能引用到文件夹，管理个人技能库，导入、删除、恢复并阅读完整说明。",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "管理 Skills",
+    "shortDescription": "从对话侧栏管理本地项目技能",
+    "category": "Developer Tools",
+    "capabilities": ["Interactive", "Read", "Write"]
+  }
+}
