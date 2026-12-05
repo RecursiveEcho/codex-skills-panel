@@ -167,11 +167,16 @@ server.registerTool("choose_skill_folder", {
   } else throw new Error("请填写技能文件夹或 SKILL.md 的路径。");
   return response({ path: stdout.trimEnd() }, "已关闭文件夹选择器");
 });
+const panelPath = path.join(path.dirname(process.argv[1]), "panel.html");
+let panelHtml;
+// Load before connecting so a running server survives an update removing its files.
+// If startup has no panel, keep the tools available and report the error when it is requested.
+const panelReady = fs.readFile(panelPath, "utf8").then(text => { panelHtml = text; }, () => {});
 const readPanel = async requested => ({
-  contents: [{ uri: requested.href, mimeType, text: await fs.readFile(path.join(path.dirname(process.argv[1]), "panel.html"), "utf8"),
+  contents: [{ uri: requested.href, mimeType, text: (panelHtml ??= await fs.readFile(panelPath, "utf8")),
     _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } } }]
 });
 server.registerResource("项目技能面板", uri, { mimeType }, readPanel);
 server.registerResource("旧版本项目技能面板", new ResourceTemplate("ui://skills-panel/project-skills-v{version}.html", { list: undefined }),
   { mimeType }, readPanel);
-server.connect(new StdioServerTransport()).catch(error => { console.error(error.message); process.exitCode = 1; });
+panelReady.then(() => server.connect(new StdioServerTransport())).catch(error => { console.error(error.message); process.exitCode = 1; });

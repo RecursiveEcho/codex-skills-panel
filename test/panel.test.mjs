@@ -11,6 +11,47 @@ import { assignSkill, importPersonalSkill, managePersonalSkill, readSkill, scan,
 import { codexRequest } from "../src/codex.mjs";
 const linkType = process.platform === "win32" ? "junction" : "dir";
 
+test("running panels survive plugin updates without hiding missing files on startup", async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "skills-panel-update-"));
+  const clients = [];
+  t.after(async () => { for (const client of clients) await client.close(); await fs.rm(tmp, { recursive: true, force: true }); });
+  const serverFile = path.resolve("plugins/skills-panel/dist/server.cjs");
+  const install = path.join(tmp, "install"), missing = path.join(tmp, "missing");
+  await Promise.all([fs.mkdir(install), fs.mkdir(missing)]);
+  await Promise.all([fs.copyFile(serverFile, path.join(install, "server.cjs")), fs.copyFile(serverFile, path.join(missing, "server.cjs"))]);
+  const panel = path.join(install, "panel.html"), missingPanel = path.join(missing, "panel.html");
+  const start = async folder => {
+    const client = new Client({ name: "panel-update-test", version: "1" });
+    clients.push(client);
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(folder, "server.cjs")], env: { ...process.env }, stderr: "pipe" }));
+    return client;
+  };
+  const stable = "ui://skills-panel/project-skills.html", legacy = "ui://skills-panel/project-skills-v6.html";
+  const check = async (client, uri, html) => {
+    const result = await client.readResource({ uri });
+    assert.equal(result.contents[0].uri, uri);
+    assert.equal(result.contents[0].text, html);
+  };
+
+  await fs.writeFile(panel, "old panel");
+  const old = await start(install);
+  await fs.unlink(panel); // An update removes the file before the first resource request.
+  await check(old, stable, "old panel");
+  await check(old, legacy, "old panel");
+  await fs.writeFile(panel, "new panel");
+  const current = await start(install);
+  await check(current, stable, "new panel");
+  await check(old, stable, "old panel");
+
+  const incomplete = await start(missing);
+  assert.ok((await incomplete.listTools()).tools.some(tool => tool.name === "open_skills_panel"));
+  await assert.rejects(incomplete.readResource({ uri: stable }), /ENOENT/);
+  await fs.writeFile(missingPanel, "recovered panel");
+  await check(incomplete, stable, "recovered panel");
+  await fs.unlink(missingPanel);
+  await check(incomplete, stable, "recovered panel");
+});
+
 test("adding a reference is idempotent and removing it preserves the source and its resources", async t => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "skills-panel-test-"));
   t.after(() => fs.rm(tmp, { recursive: true, force: true }));
