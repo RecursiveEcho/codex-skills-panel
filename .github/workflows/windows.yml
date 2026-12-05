@@ -1,0 +1,24 @@
+name: Windows compatibility
+on:
+  push:
+    branches: [windows-support]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      CODEX_HOME: ${{ runner.temp }}\codex-home
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm install -g @openai/codex@0.174.0
+      - run: node --test test/windows.test.mjs
+      - run: node --test --test-name-pattern="Windows paths|panel hides" test/library.test.mjs test/panel-ui.test.mjs

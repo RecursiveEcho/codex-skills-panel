@@ -102,6 +102,10 @@ test("Codex counts only host registrations and their current project aliases in 
   }
   assert.equal(page({candidates:true}).total,1);
 });
+test("Windows paths identify shared Codex skills",()=>{
+  const row={file:"C:\\Users\\example\\.agents\\skills\\notes\\SKILL.md",group:"personal",name:"notes",registered:true,description:"Read notes."};
+  assert.equal(codexLibraryPage([row],{skillId:"notes"}).locations[0].provider,"共享技能");
+});
 test("deleting an external personal manifest preserves the project directory and restores the exact file; no program package removal",async t=>{
   const root=await scratch(t), view=path.join(root,"work"), scanRoot=path.join(root,"other");
   const source=path.join(scanRoot,"workspace","SKILL.md"), owned=path.join(scanRoot,"Vendor.app","Resources","SKILL.md");

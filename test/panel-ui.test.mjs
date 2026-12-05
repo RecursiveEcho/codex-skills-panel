@@ -155,4 +155,8 @@ test("the panel hides stale counts during a config error and recovers automatica
   await settle();
   element("project-tab").onclick();
   assert.match(element("groups").textContent, /本文件夹\s+1/);
+  host.catalog = { ...healthy, project: "C:\\Users\\Example\\my-project" };
+  handlers.visibilitychange();
+  await settle();
+  assert.equal(element("project-name").textContent, "my-project");
 });
