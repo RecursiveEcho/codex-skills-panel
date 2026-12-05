@@ -1,0 +1,44 @@
+# Codex Skills 管理面板
+
+在 Codex 对话侧栏查看和管理 Skills。面板跟随当前对话的文件夹，让你阅读技能、给文件夹添加技能，以及管理个人技能库。
+
+## 能做什么
+
+- **查看当前文件夹的技能**：按当前 Codex 对话读取可用技能，切换对话时更新对应文件夹；同名技能合并展示，详情中可查看位置。
+- **给文件夹添加技能**：将个人技能引用到当前文件夹，原技能仍保留在原处；移除引用不会删除原件。
+- **管理个人技能库**：从本地文件夹、公开 GitHub 仓库，或 HTTPS 的技能文件和 ZIP 链接导入技能；删除的个人技能进入回收站，可恢复到原位置。
+- **中文阅读**：在本机翻译英文技能说明和正文，也可以切换回原文；翻译不修改原始 `SKILL.md`。
+
+面板以 Codex 当前可发现的技能为准，系统和其他插件提供的技能由各自的提供方管理。
+
+## 本地安装
+
+目前在 macOS 上开发和使用，其他平台尚未验证。准备 Node.js 22 或更新版本、npm、Python 3、Git 和支持插件的 Codex，在项目根目录运行：
+
+```bash
+npm install
+npm run build
+codex plugin marketplace add "$(pwd)"
+codex plugin add skills-panel@local-skills-panel
+```
+
+然后在 Codex 对话右侧的「打开」中选择「管理 Skills」。个人技能默认导入 `~/.codex/skills`，使用自定义 `CODEX_HOME` 时导入其对应的 `skills` 目录。
+
+本机中文翻译需要额外准备语言包和运行环境。安装 `uv` 和 Ollama 后，在项目根目录运行：
+
+```bash
+npm run setup:translation
+```
+
+该命令会准备本地翻译运行环境和语言包；如本机没有 `qwen2.5:3b`，还会通过 Ollama 下载它。
+
+## 开发
+
+```bash
+npm test
+npm run build
+```
+
+## 灵感来源
+
+本项目的想法受到 [Skill-Manager](https://github.com/baixuezhuawa/Skill-Manager) 启发。原项目是面向多个 Agent 的桌面技能管理工具；本项目围绕 Codex 对话侧栏重新设计，采用插件形式，并根据自己的使用需求发展功能。感谢原项目带来的启发。
