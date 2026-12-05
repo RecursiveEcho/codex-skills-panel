@@ -40,6 +40,8 @@ jobs:
           python-version: '3.12'
       - run: npm ci
       - run: python -m pip install uv==0.13.13
+      - name: Check the translation package source
+        run: python -c "import urllib.request; r=urllib.request.Request('https://data.argosopentech.com/argospm/v1/translate-en_zh-1_9.argosmodel',method='HEAD'); print(urllib.request.urlopen(r,timeout=30).status)"
       - name: Prepare the Qwen model in an isolated directory
         shell: pwsh
         run: |

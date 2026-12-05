@@ -11,7 +11,8 @@ import zipfile
 
 DATA = Path.home() / ".local/share/codex-skills-panel/translation"
 RELEASE = "en-zh-1.9"
-URL = "https://argos-net.com/v1/translate-en_zh-1_9.argosmodel"
+URL = ("https://data.argosopentech.com/argospm/v1/translate-en_zh-1_9.argosmodel"
+       if os.name == "nt" else "https://argos-net.com/v1/translate-en_zh-1_9.argosmodel")
 SHA256 = "433e7c4f034d87fbe2353161e05f18646d7999452f801a4e1f0378522b9850ab"
 FILES = ["metadata.json", "README.md", "sentencepiece.model", "model/model.bin", "model/shared_vocabulary.json", "model/config.json"]
 
