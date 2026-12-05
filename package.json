@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "setup:translation": "uv run --no-project --python 3.12 scripts/setup_translation.py",
+    "setup:translation": "uv run --no-project --python 3.12 python -X utf8 scripts/setup_translation.py",
     "build": "node build.mjs",
     "test": "node --test test/*.test.mjs"
   },
