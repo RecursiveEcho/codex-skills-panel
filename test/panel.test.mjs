@@ -185,7 +185,8 @@ test("sidebar rebinds to changing host roots and refuses assignments from the pr
 
 test("an unpersisted thread keeps the personal library available and follows a host project root", async t => {
   const temp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "skills-unpersisted-thread-")));
-  t.after(() => fs.rm(temp, { recursive: true, force: true }));
+  const clients = [];
+  t.after(async () => { for (const client of clients) await client.close(); await fs.rm(temp, { recursive: true, force: true }); });
   const project = path.join(temp, "project"), configHome = path.join(temp, "codex");
   const personal = path.join(configHome, "skills", "personal-fixture", "SKILL.md");
   const local = path.join(project, ".agents", "skills", "local-fixture", "SKILL.md");
@@ -199,7 +200,7 @@ test("an unpersisted thread keeps the personal library available and follows a h
 
   const noRoots = new Client({ name: "unpersisted-thread", version: "1" });
   await noRoots.connect(transport());
-  t.after(() => noRoots.close());
+  clients.push(noRoots);
   const call = (name, args = {}) => noRoots.callTool({ name, arguments: args, _meta: meta });
   const initial = await call("skills_context");
   assert.equal(initial.isError, undefined);
@@ -218,7 +219,7 @@ test("an unpersisted thread keeps the personal library available and follows a h
   const withRoots = new Client({ name: "unpersisted-roots", version: "1" }, { capabilities: { roots: { listChanged: true } } });
   withRoots.setRequestHandler(ListRootsRequestSchema, async () => ({ roots: activeRoot ? [{ uri: pathToFileURL(activeRoot).href }] : [] }));
   await withRoots.connect(transport());
-  t.after(() => withRoots.close());
+  clients.push(withRoots);
   const context = async () => (await withRoots.callTool({ name: "skills_context", arguments: {}, _meta: meta })).structuredContent;
   assert.equal((await context()).project, "");
   activeRoot = project;
@@ -233,7 +234,6 @@ test("an unpersisted thread keeps the personal library available and follows a h
 
 test("a Codex configuration error blocks misleading results and recovers after the config is fixed", async t => {
   const temp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "skills-config-error-")));
-  t.after(() => fs.rm(temp, { recursive: true, force: true }));
   const project = path.join(temp, "project"), configHome = path.join(temp, "codex");
   const existing = path.join(project, ".agents", "skills", "existing", "SKILL.md");
   const source = path.join(temp, "incoming"), config = path.join(configHome, "config.toml");
@@ -245,10 +245,10 @@ test("a Codex configuration error blocks misleading results and recovers after t
   await fs.writeFile(config, configWith("chat"));
 
   const client = new Client({ name: "config-error-test", version: "1" }, { capabilities: { roots: { listChanged: true } } });
+  t.after(async () => { await client.close(); await fs.rm(temp, { recursive: true, force: true }); });
   client.setRequestHandler(ListRootsRequestSchema, async () => ({ roots: [{ uri: pathToFileURL(project).href }] }));
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.resolve("plugins/skills-panel/dist/server.cjs")],
     env: { ...process.env, CODEX_HOME: configHome }, stderr: "pipe" }));
-  t.after(() => client.close());
   const call = (name, args = {}) => client.callTool({ name, arguments: args });
   const failure = await call("skills_context");
   assert.equal(failure.isError, undefined);

@@ -72,8 +72,10 @@ test("plain Chinese purposes are specific to the description at each location, a
   assert.ok(!service.labels(changed).hasPurpose);await service.purposes.request(changed);
   assert.equal(service.labels(changed).zhDescription,responses[2]+"。");assert.equal(generated.length,3);
   service.close();
-  const reopened=createTranslations({dataDir});t.after(()=>reopened.close());
-  assert.equal(reopened.labels(a).zhDescription,responses[0]+"。");
-  assert.equal(reopened.labels(b).zhDescription,responses[1]+"。");
-  assert.equal(reopened.labels(changed).zhDescription,responses[2]+"。");
+  const reopened=createTranslations({dataDir});
+  try {
+    assert.equal(reopened.labels(a).zhDescription,responses[0]+"。");
+    assert.equal(reopened.labels(b).zhDescription,responses[1]+"。");
+    assert.equal(reopened.labels(changed).zhDescription,responses[2]+"。");
+  } finally { reopened.close(); }
 });
