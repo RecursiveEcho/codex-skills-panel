@@ -30,7 +30,9 @@ test("Windows can open the installed plugin entry", { skip: process.platform !==
     const entry = tools.find(tool => tool.name === "open_skills_panel");
     assert.deepEqual(entry._meta["openai/ui"].entrypoints, [{ type: "thread" }]);
     const { contents } = await client.readResource({ uri: entry._meta.ui.resourceUri });
-    assert.match(contents[0].text, /管理技能库/);
+    const tabs = contents[0].text.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/)[0];
+    assert.match(tabs, /主 Agent/);
+    assert.match(tabs, /当前工作区/);
   } finally { await client.close(); }
 });
 
