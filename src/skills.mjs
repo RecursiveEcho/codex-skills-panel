@@ -37,6 +37,11 @@ export function splitDocument(raw) {
   return { meta: parseYaml(match[1]) || {}, body: raw.slice(match[0].length) };
 }
 
+function authorOf(meta) {
+  const author = meta.author || meta.metadata?.author;
+  return typeof author === "string" ? author.trim() : undefined;
+}
+
 export function purposeContext(description, body) {
   if(!description || description.length>130 || !/[a-zA-Z]/.test(description))return "";
   const prose=body.slice(0,6000).replace(/^(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\1[^\n]*$|(?![\s\S]))/gm,"");
@@ -62,7 +67,7 @@ async function folderRows(folder, group, warnings) {
     catch (error) { warnings.push(file + " · " + error.message); }
     const source = linked ? path.resolve(folder, await fs.readlink(dir)) : dir;
     return { file, name: String(meta.name || item.name), manifestName:String(meta.name || item.name), description: String(meta.description || ""), purposeContext:purposeContext(meta.description,body), group, enabled: null,
-      linked, missing: !exists, source, realFile: exists ? await fs.realpath(file) : null, realDir: exists ? await fs.realpath(dir) : null };
+      author:authorOf(meta), linked, missing: !exists, source, realFile: exists ? await fs.realpath(file) : null, realDir: exists ? await fs.realpath(dir) : null };
   }));
   return rows.filter(Boolean);
 }
@@ -145,7 +150,7 @@ export async function scan(projectPath, libraryPath = "", roots = personalRoots)
     const dir = path.dirname(item.path);
     const row = { file:item.path, realFile:real, name:item.name, description:item.description, group, enabled:item.enabled };
     const manifest=await fs.readFile(item.path,"utf8").catch(()=>null);
-    if(manifest) { try { const {meta,body}=splitDocument(manifest);row.manifestName=meta.name;row.purposeContext=purposeContext(meta.description,body); } catch { /* The host can still supply its identifier. */ } }
+    if(manifest) { try { const {meta,body}=splitDocument(manifest);row.manifestName=meta.name;row.author=authorOf(meta);row.purposeContext=purposeContext(meta.description,body); } catch { /* The host can still supply its identifier. */ } }
     if (group === "personal") {
       row.root = roots.includes(path.dirname(dir)) ? path.dirname(dir) : undefined;
       row.realDir = dir;
@@ -284,11 +289,24 @@ export async function importPersonalSkill(args, roots = personalRoots) {
   if ((await Promise.all(roots.map(r => optionalStat(path.join(r, name), false)))).some(Boolean)) {
     throw new Error("个人技能库里已有同名目录：" + name);
   }
-  await checkPersonalParent(path.join(root, name), root);
+  const destination = path.join(root, name);
+  // A project that isn't open may still link to the original directory.
+  for (const row of current.skills) {
+    if (row.group !== "trash" || path.dirname(row.origin) !== root) continue;
+    // Check the saved directory on the same volume, including case and Unicode aliases.
+    const saved = path.dirname(row.file);
+    if (row.origin === destination || await optionalStat(path.join(path.dirname(saved), name), false)) {
+      const linked = current.skills.some(item => item.group === "project" && item.linked && item.source === row.origin);
+      const impact = linked ? "当前项目「" + path.basename(project) + "」仍引用此位置。" : "其他项目可能仍引用此位置。";
+      throw new Error("回收站中有同名技能「" + name + "」。" + impact + "请在回收站恢复原技能，或修改新技能 SKILL.md 中的 name 后再导入。");
+    }
+  }
+  await checkPersonalParent(destination, root);
   const staging = await fs.mkdtemp(path.join(path.dirname(root), ".skills-panel-import-"));
   try {
     const copy = path.join(staging, name);
     await fs.cp(folder, copy, { recursive: true, verbatimSymlinks: true, filter: entry => path.basename(entry) !== ".git" });
+    args.signal?.throwIfAborted();
     await moveWithoutReplacing(copy, root);
   } finally { await fs.rm(staging, { recursive: true, force: true }); }
   return scan(project, library, roots);

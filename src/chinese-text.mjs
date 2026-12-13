@@ -2,7 +2,7 @@ import MarkdownIt from "markdown-it";
 
 const names = {
   "aigc-reduce": "论文表达润色", "batch-development": "分批开发", "bb-browser-sites": "站点内容读取",
-  "choreograph": "动效编排", "codegraph": "代码结构分析", "computer-history": "电脑活动记录",
+  "choreograph": "动效编排", "codegraph": "代码结构分析", "codex-cmd": "设置 Codex 任务规则", "computer-history": "电脑活动记录",
   "context-continuity": "跨会话接续", "context-shears": "上下文精简", "create-statusline": "创建状态栏",
   "cy-claw-proxy-recovery": "服务器代理恢复", "documents": "文档编辑", "docx": "Word 文档处理",
   "ego-browser": "Ego 浏览器操作", "emil-design-eng": "界面细节与交互设计", "find-skills": "查找和安装技能",
@@ -16,6 +16,16 @@ const names = {
   "excel-live-control": "Excel 实时操作", "spreadsheets": "电子表格处理", "tabbit": "Tabbit 浏览器操作",
   "template-creator": "创建可复用模板", "visualize": "交互式可视化", "xlsx": "Excel 表格处理"
 };
+// Installation scope is evidence of origin, not of who wrote the skill.
+export function skillOrigin(row) {
+  if (row.group === "plugin") {
+    return /^[^@]+@openai-(bundled|primary-runtime)$/.test(row.pluginId) ? "官方插件" : "插件";
+  }
+  if (row.group === "system") return row.scope === "admin" ? "管理员配置" : row.scope === "system" ? "官方内置" : "系统技能";
+  if (row.group === "personal") return row.linked ? "个人引用" : "个人安装";
+  if (row.group === "project") return row.linked ? "项目引用" : "项目本地";
+  return {inherited:"上级目录", parked:"已移出", trash:"回收站"}[row.group] || row.provider || "";
+}
 export function titleSource(name) {
   return name.split(":").at(-1).replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").trim();
 }

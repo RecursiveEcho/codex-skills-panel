@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { createMachineIndex } from "../src/discovery.mjs";
 import { codexLibraryPage, libraryPage } from "../src/library-view.mjs";
 import { managePersonalSkill, readSkill } from "../src/skills.mjs";
-import { remoteLocation } from "../src/remote-import.mjs";
+import { createRemoteImporter, remoteLocation } from "../src/remote-import.mjs";
 
 async function scratch(t) {
   const dir=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),"skills-library-test-")));
@@ -98,11 +98,33 @@ test("Codex counts only host registrations and their current project aliases in 
   const page=opts=>codexLibraryPage(rows,opts);
   assert.equal(page({}).total,2);assert.equal(page({}).disabled,1);
   assert.equal(page({query:"notes"}).skills[0].locationCount,3);
+  assert.deepEqual(page({query:"notes"}).skills[0].origins,["个人安装","项目引用","插件"]);
+  assert.equal(page({category:"项目"}).skills[0].group,"project");
   assert.deepEqual(page({skillId:"notes",includeArchived:true}).locations.map(r=>r.file),[installed.file,project.file,plugin.file]);
   for(const excluded of ["gemini","cursor","claude","node_modules","backup","unregistered","discarded","parked","broken"]){
     assert.equal(page({query:excluded,includeArchived:true}).matched,0);
   }
   assert.equal(page({candidates:true}).total,1);
+});
+test("source filtering counts unique skills, keeps aliases and only trusts built-in channels",()=>{
+  const row=(name,group,data={})=>({name,group,registered:true,file:"/skills/"+group+"/"+name+"/SKILL.md",...data});
+  const local=row("notes","personal",{root:"/skills",author:"OpenAI"});
+  const rows=[local,{...local,file:"/shared/notes/SKILL.md",linked:true},
+    row("notes","project",{linked:true}),row("notes","plugin",{pluginId:"docs@openai-primary-runtime"}),
+    row("history","plugin",{pluginId:"history@openai-bundled"}),row("created","system",{scope:"system"}),
+    row("managed","system",{scope:"admin"}),row("curated","plugin",{pluginId:"vendor@openai-curated-remote"}),
+    row("spoof","plugin",{pluginId:"tool@openai-bundled-elsewhere"})];
+  const page=opts=>codexLibraryPage(rows,opts);
+  assert.deepEqual(page({}).sourceCounts,{"个人":1,"项目":1,"官方":3,"系统管理":1,"其他插件":2});
+  assert.equal(page({category:"个人",query:"OpenAI"}).skills[0].hasDelete,true);
+  assert.equal(page({query:"管理员配置"}).matched,1);
+  assert.equal(page({query:"官方"}).matched,3);
+  const official=page({category:"官方",query:"notes"}).skills[0];
+  assert.equal(official.group,"plugin");
+  assert.equal(official.locationCount,4);
+  assert.equal(official.hasDelete,false);
+  assert.equal(page({category:"官方",query:"个人安装"}).matched,0);
+  assert.equal(page({skillId:"notes"}).locations.length,4);
 });
 test("Windows paths identify shared Codex skills",()=>{
   const row={file:"C:\\Users\\example\\.agents\\skills\\notes\\SKILL.md",group:"personal",name:"notes",registered:true,description:"Read notes."};
@@ -135,6 +157,33 @@ test("GitHub, raw file, skills.sh, and direct HTTPS addresses resolve to the req
   assert.equal(remoteLocation("https://example.org/skill.zip").url,"https://example.org/skill.zip");
   assert.throws(()=>remoteLocation("http://example.org/skill"),/HTTPS/);
 });
+test("a cancelled download never installs and a single result still waits for the panel to commit",async t=>{
+  const importer=createRemoteImporter(path.resolve("src/skill_archive.py"));
+  t.after(()=>importer.close());
+  const source="https://example.test/SKILL.md", started=Promise.withResolvers();
+  const controller=new AbortController();
+  let installs=0;
+  const install=async folder=>{installs++;return fs.readFile(path.join(folder,"SKILL.md"),"utf8");};
+  t.mock.method(globalThis,"fetch",async (url,{signal})=>{
+    started.resolve(signal);
+    return {url,ok:true,body:[Buffer.from(doc)]};
+  });
+  const pending=importer.use({source,prepare:"first"},install,controller.signal);
+  const network=await started.promise;
+  controller.abort();
+  await assert.rejects(pending,{name:"AbortError"});
+  assert.equal(network.aborted,true);
+  const staged=await importer.use({source,prepare:"second"},install);
+  assert.equal(staged.ticket,"second");
+  assert.deepEqual(staged.choices,["."]);
+  assert.equal(installs,0);
+  assert.equal(await importer.use({source,ticket:staged.ticket},install),doc);
+  const abandoned=await importer.use({source,prepare:"abandoned"},install);
+  await importer.discard(abandoned.ticket);
+  await assert.rejects(importer.use({source,ticket:abandoned.ticket},install),/过期/);
+  assert.equal(installs,1);
+});
+
 test("ZIP import selects one complete skill, preserves executable resources and rejects escaping paths",async t=>{
   const root=await scratch(t), zip=path.join(root,"sample.zip"), bad=path.join(root,"unsafe.zip");
   execFileSync(python,["-c","import sys,zipfile; z=zipfile.ZipFile(sys.argv[1],'w');z.writestr('repo-main/skills/one/SKILL.md','hello');i=zipfile.ZipInfo('repo-main/skills/one/scripts/run.sh');i.external_attr=0o100755<<16;z.writestr(i,'script');z.writestr('repo-main/skills/two/SKILL.md','two');z.close();z=zipfile.ZipFile(sys.argv[2],'w');z.writestr('../escape/SKILL.md','bad');z.close()",zip,bad]);

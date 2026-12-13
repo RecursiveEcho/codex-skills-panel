@@ -1,7 +1,7 @@
 import { App } from "@modelcontextprotocol/ext-apps";
-import { knownTitle, markdown, needsChinese, stringsFor, titleSource } from "./chinese-text.mjs";
+import { knownTitle, markdown, needsChinese, skillOrigin, stringsFor, titleSource } from "./chinese-text.mjs";
 
-const app = new App({ name: "管理 Skills", version: "0.6.5" }, {});
+const app = new App({ name: "管理 Skills", version: "0.7.2" }, {});
 const el = id => document.getElementById(id);
 const labels = { project: "本文件夹", parked: "已从文件夹移出", inherited: "上级目录", broken:"失效的个人引用", trash: "回收站" };
 const order = { project:["project","parked","inherited"], candidates:["index"], library:["index","broken","trash"] };
@@ -10,6 +10,8 @@ const phrases = new Map();
 let catalog, current, deleting, lastTrigger;
 let view = "project", raw = false, pending = false, revision = 0, lastScan = 0;
 let choosing=false, libraryPage, pageRequest=0, pageTimer, contextRequest=0, ticket="", connected=false, hostTimer;
+let preparingImport;
+let recommendations, recommendationRequest=0;
 
 function message(text, error = false) {
   el("status").textContent = text;
@@ -26,7 +28,7 @@ function unpack(result) {
   if (!result.structuredContent) throw new Error("本地工具没有返回数据");
   return result.structuredContent;
 }
-async function call(name, args = {}) { return unpack(await app.callServerTool({ name, arguments: args })); }
+async function call(name, args = {}, options) { return unpack(await app.callServerTool({ name, arguments: args }, options)); }
 function location() { return { project: catalog.project, contextId: catalog.contextId }; }
 function selection(row) { return { ...location(), file: row.file, group: row.group }; }
 function projectName() { return catalog.project.split(/[\\/]/).filter(Boolean).pop() || catalog.project || "暂未读取到当前文件夹"; }
@@ -69,7 +71,7 @@ function applyCatalog(next) {
   if(first && !next.project && !next.loadError)view="library";
   if(changed || next.loadError){
     ++revision;closeConfirm();if(current)back();
-    choosing=false;resetImport();el("import-form").hidden=true;el("query").value="";libraryPage=undefined;++pageRequest;clearTimeout(pageTimer);
+    choosing=false;clearRecommendations();resetImport();el("import-form").hidden=true;el("query").value="";el("category").value="";libraryPage=undefined;++pageRequest;clearTimeout(pageTimer);
   }
   catalog = next;
   if(next.loadError)message("");
@@ -91,17 +93,38 @@ function action(label, row, handler, css = "", disabled = false) {
 function usesLibrary(){return view==="library" || choosing;}
 async function loadPage(offset=0, refresh=false){
   if(!catalog||catalog.loadError||!usesLibrary())return;
-  const id=++pageRequest, query=el("query").value.trim();
+  const id=++pageRequest, query=el("query").value.trim(), category=el("category").value;
   clearTimeout(pageTimer);
   try{
-    const page=await call("list_machine_skills",{...location(),query,offset,refresh,candidates:choosing});
+    const page=await call("list_machine_skills",{...location(),query,category,offset,refresh,candidates:choosing});
     if(id!==pageRequest||!usesLibrary())return;
     libraryPage={...page,query};
+    if(!choosing && page.sourceCounts){
+      const counts=page.sourceCounts;
+      const options=["","个人","项目","官方","其他插件","系统管理"].filter(key=>!key || counts[key] || key===category);
+      el("category").replaceChildren(...options.map(key=>{
+        const option=node("option",key?key+" · "+(counts[key] || 0):"全部来源");
+        option.value=key;return option;
+      }));
+      el("category").value=category;
+    }
     page.skills.forEach(rememberLabels);
     renderList();
     fillChinese(page.skills.filter(r=>!r.hasPurpose && !r.missing).flatMap(stringsFor),()=>id===pageRequest,renderList).catch(e=>message(e.message,true));
     if(page.chinese?.pending) pageTimer=setTimeout(()=>loadPage(page.offset),4000);
   }catch(e){if(id===pageRequest)applyCatalog({...catalog,skills:[],canAssign:false,loadError:"读取 Codex 技能失败："+e.message});}
+}
+function clearRecommendations(){++recommendationRequest;recommendations=undefined;}
+async function loadRecommendations(refresh=false){
+  if(!catalog || catalog.loadError || !choosing || !catalog.canAssign)return;
+  const id=++recommendationRequest, before=location();
+  recommendations={loading:true,skills:[]};renderList();
+  try{
+    const result=await call("recommend_project_skills",{...before,refresh},{timeout:130000});
+    if(id!==recommendationRequest || !choosing || before.project!==catalog.project || before.contextId!==catalog.contextId)return;
+    recommendations=result;result.skills.forEach(rememberLabels);renderList();
+    fillChinese(result.skills.filter(r=>!r.hasPurpose).flatMap(stringsFor),()=>id===recommendationRequest,renderList).catch(e=>message(e.message,true));
+  }catch(e){if(id===recommendationRequest && choosing){recommendations={skills:[],error:e.message};renderList();}}
 }
 function actionsFor(row) {
   const box=node("div",undefined,"actions");
@@ -119,76 +142,126 @@ function actionsFor(row) {
   }
   return box;
 }
+function originHint(row) {
+  if(row.origins?.length>1)return row.origins.join("、")+"，打开详情可分别查看。";
+  if(row.group==="plugin")return "由插件管理，无法在技能库单独删除。";
+  if(row.group==="system")return row.scope==="admin"?"由管理员管理。":"由 Codex 管理，无法在技能库删除。";
+  if(row.group==="inherited")return "来自上级目录，请在原文件夹管理。";
+  if(row.group==="project")return row.linked?"在「文件夹技能」中移除引用，原文件会保留。":"在「文件夹技能」中管理此技能。";
+  if(row.group==="personal" && row.linked)return "移入回收站只会移除个人库中的链接，原文件会保留。";
+  return "";
+}
+function originBadge(row) {
+  const mixed=row.origins?.length>1;
+  const badge=node("span",mixed?row.origins.join(" · "):skillOrigin(row),"origin "+(mixed?"mixed":row.group));
+  badge.title=originHint(row);
+  return badge;
+}
+function renderRow(row,key){
+  const item = node("li", undefined, "row");
+  const readable = key!=="trash" && (!row.missing || key==="index");
+  const info = node(readable ? "button" : "div", undefined, "inspect");
+  const shownName = titleOf(row);
+  const title = node("span", undefined, "row-title");
+  title.append(node("strong", shownName));
+  if(key!=="trash" && key!=="parked")title.append(originBadge(row));
+  if (readable) {
+    info.type = "button"; info.setAttribute("aria-label", "查看 " + shownName + " 详情" + (shownName !== row.name ? "（" + row.name + "）" : ""));
+    info.setAttribute("aria-description", row.origins?.length>1 ? originHint(row) : skillOrigin(row)+"。"+originHint(row));
+    info.onclick = () => openSkill(row, info);
+  }
+  info.append(title);
+  info.append(node("span", key === "recommend" ? "推荐理由："+row.reason : key === "trash" ? row.origin : row.missing ? "来源不可用" : descriptionOf(row), "blurb"));
+  const meta = node("span",undefined,"row-meta");
+  if (shownName !== row.name) meta.append(node("code", row.name, "source-name"));
+  if (key==="index" && row.locationCount>1) meta.append(node("span", row.locationCount+" 个位置"));
+  if (meta.childElementCount) info.append(meta);
+  if(key==="recommend")info.append(node("span",row.evidenceFile+"："+row.evidence,"source-name"));
+  if (row.enabled === false) info.append(node("span", "Codex 中已停用", "source-name"));
+  if(key==="project" && !row.missing && !row.registered)info.append(node("span","Codex 尚未识别","source-name"));
+  item.append(info);
+  const actions = actionsFor(row);
+  if (actions.childElementCount) {
+    if(view==="library" && row.group!=="trash"){
+      const button=actions.children[0];
+      button.title=row.locationCount>1?"选择要删除的位置":"删除「"+shownName+"」";
+      button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5h17M9 6.5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2.5M6 6.5l1 13A1.6 1.6 0 0 0 8.6 21h6.8a1.6 1.6 0 0 0 1.6-1.5l1-13M10 10.5v6.4m4-6.4v6.4"/></svg>';
+    }
+    item.append(actions);
+  }
+  return item;
+}
+function renderRecommendations(){
+  const group=node("section",undefined,"group");
+  group.append(node("h2","推荐用于这个文件夹"));
+  group.append(node("p","根据文件夹说明、常见文件类型和技能说明，由当前 Codex 模型生成，会消耗 Codex 用量。","hint"));
+  if(!recommendations || recommendations.loading){group.append(node("p","正在分析适合的技能…","empty"));return group;}
+  if(recommendations.error){
+    group.append(node("p","推荐暂不可用："+recommendations.error,"empty"));
+    const retry=node("button","重新生成推荐");retry.type="button";retry.onclick=()=>loadRecommendations(true);group.append(retry);return group;
+  }
+  const rows=recommendations.skills.map(row=>{
+    const live=catalog.skills.find(item=>item.file===row.file && item.group===row.group);
+    return live && live.registered && live.enabled!==false && !live.missing && !live.assigned && !live.conflict && !live.parked
+      ? {...row,...live,reason:row.reason,evidence:row.evidence,evidenceFile:row.evidenceFile} : null;
+  }).filter(Boolean);
+  if(!rows.length){group.append(node("p",recommendations.notice || (recommendations.skills.length ? "推荐的技能已添加或不可再添加。" : "暂时没有找到有明确依据的推荐。"),"empty"));return group;}
+  const list=node("ul");for(const row of rows)list.append(renderRow(row,"recommend"));group.append(list);return group;
+}
 function renderList() {
   const libraryView = view === "library";
   el("project-tab").disabled=pending || !!catalog.loadError;el("library-tab").disabled=pending || !!catalog.loadError;
   el("project-tab").setAttribute("aria-pressed", String(!libraryView));
   el("library-tab").setAttribute("aria-pressed", String(libraryView));
-  el("project-name").textContent=libraryView?"管理技能库":projectName();
+  el("project-name").textContent=libraryView && !catalog.project?"Codex":projectName();
   el("project-path").textContent=libraryView?"":catalog.project;
-  el("primary-action").textContent=libraryView?"＋ 导入技能":choosing?"完成":"＋ 添加技能";
+  el("primary-label").textContent=libraryView?"导入技能":choosing?"完成":"添加技能";
+  el("primary-icon").hidden=choosing;
+  el("category").hidden=!libraryView || !!catalog.loadError;
   el("primary-action").disabled=pending || !!catalog.loadError || !libraryView && !catalog.canAssign;
-  el("section-heading").textContent=libraryView?"Codex 技能":choosing?"选择要引用的 Codex 技能":"文件夹中的技能";
+  el("section-heading").textContent=choosing?"选择要引用的 Codex 技能":"";
   if(catalog.loadError){
     el("query").hidden=true;el("library-status").textContent="";el("list-language").textContent="";el("groups").replaceChildren();
     return;
   }
   el("query").hidden=false;
   const search=el("query").value.trim().toLocaleLowerCase();
-  const ownRows=catalog.skills.filter(row=>[row.name,row.description,row.file,titleOf(row),descriptionOf(row)].join(" ").toLocaleLowerCase().includes(search));
+  const ownRows=catalog.skills.filter(row=>[row.name,row.description,row.file,row.author,skillOrigin(row),titleOf(row),descriptionOf(row)].join(" ").toLocaleLowerCase().includes(search));
   const page=usesLibrary() && libraryPage?.query.toLocaleLowerCase()===search?libraryPage:null;
   const status=el("library-status");
   const notices=[];
   if(page?.chinese?.pending)notices.push("正在本机整理中文用途");
   if(page?.chinese?.error)notices.push("中文用途暂不可用");
-  const count=page && (search?"找到 "+page.matched+" 个技能":"共 "+page.total+" 个技能"+(page.disabled?"，其中 "+page.disabled+" 个已停用":""));
+  const count=page && (search || el("category").value?"找到 "+page.matched+" 个技能":"共 "+page.total+" 个技能"+(page.disabled?"，其中 "+page.disabled+" 个已停用":""));
   status.textContent=!usesLibrary()?"":!page?"正在读取 Codex 技能…":[count,...notices].join(" · ");
   const groups = [];
+  if(choosing && !search && (!page || page.offset===0))groups.push(renderRecommendations());
   for (const key of order[libraryView?"library":choosing?"candidates":"project"]) {
+    if(libraryView && key!=="index" && el("category").value)continue;
     const matches = key==="index" ? page?.skills || [] : ownRows.filter(row=>key==="broken"?row.group==="personal" && row.missing:row.group===key);
     const showEmpty = !search && (key === "project" && catalog.project || key === "trash");
     if (!matches.length && !showEmpty) continue;
     const collapsible = ["inherited","broken","trash"].includes(key);
     const group = node(collapsible ? "details" : "section", undefined, "group");
     if(key!=="index")group.append(node(collapsible ? "summary" : "h2", labels[key] + "  " + matches.length));
+    else if(choosing && !search)group.append(node("h2","全部可引用的技能"));
     if (collapsible) {
       const id = view + ":" + key;
       group.open = !!search || !!expanded.get(id);
       group.ontoggle = () => { if (group.isConnected && !el("query").value) expanded.set(id, group.open); };
     }
     const list = node("ul");
-    for (const row of matches) {
-      const item = node("li", undefined, "row");
-      const readable = key!=="trash" && (!row.missing || key==="index");
-      const info = node(readable ? "button" : "div", undefined, "inspect");
-      const shownName = titleOf(row);
-      const title = node("strong", shownName);
-      if (readable) {
-        info.type = "button"; info.setAttribute("aria-label", "查看 " + shownName + " 详情" + (shownName !== row.name ? "（" + row.name + "）" : ""));
-        const arrow = node("span", "›", "arrow"); arrow.setAttribute("aria-hidden", "true"); title.append(arrow);
-        info.onclick = () => openSkill(row, info);
-      }
-      info.append(title);
-      if (shownName !== row.name) info.append(node("span", row.name, "source-name"));
-      info.append(node("span", key === "trash" ? row.origin : row.missing ? "来源不可用" : descriptionOf(row), "blurb"));
-      if (row.enabled === false) info.append(node("span", "Codex 中已停用", "source-name"));
-      if(key==="project" && !row.missing && !row.registered)info.append(node("span","Codex 尚未识别","source-name"));
-      if(key==="index")info.append(node("span",row.locationCount+" 个位置","source-name"));
-      item.append(info);
-      const actions = actionsFor(row);
-      if (actions.childElementCount) item.append(actions);
-      list.append(item);
-    }
+    for (const row of matches) list.append(renderRow(row,key));
     group.append(list);
     if(key==="index" && page.matched>40){
       const nav=node("div",undefined,"actions");
       for(const [text,offset] of [["上一页",page.offset-40],["下一页",page.offset+40]]){
         const button=node("button",text);button.type="button";button.disabled=offset<0||offset>=page.matched;
-        button.onclick=()=>{loadPage(offset).then(()=>{el("section-heading").scrollIntoView({block:"start"});});};nav.append(button);
+        button.onclick=()=>{loadPage(offset).then(()=>{el("query").scrollIntoView({block:"start"});});};nav.append(button);
       }
       nav.append(node("span",(page.offset+1)+"–"+(page.offset+matches.length)+" / "+page.matched,"hint"));group.append(nav);
     }
-    if (!matches.length) group.append(node("p", key === "project" ? "点「＋ 添加技能」，为这个文件夹引用已有技能。" : key === "trash" ? "回收站为空。" : "可从本机导入第一个技能。", "empty"));
+    if (!matches.length) group.append(node("p", key === "project" ? "点「添加技能」，为这个文件夹引用已有技能。" : key === "trash" ? "回收站为空。" : "可从本机导入第一个技能。", "empty"));
     groups.push(group);
   }
   if ((search && !groups.length || page?.matched===0) && (!usesLibrary() || page)) groups.unshift(node("p", "没有匹配的技能。", "empty"));
@@ -197,23 +270,26 @@ function renderList() {
 function closeConfirm() { deleting = null; el("confirm-box").hidden = true; }
 function switchView(next) {
   if (pending || !catalog) return;
-  ++revision; ++pageRequest;clearTimeout(pageTimer);view=next;choosing=false;libraryPage=undefined;
-  closeConfirm();resetImport();el("import-form").hidden=true;el("query").value="";message("");renderList();if(usesLibrary())loadPage();
+  ++revision; ++pageRequest;clearTimeout(pageTimer);view=next;choosing=false;clearRecommendations();libraryPage=undefined;
+  closeConfirm();resetImport();el("import-form").hidden=true;el("query").value="";el("category").value="";message("");renderList();if(usesLibrary())loadPage();
 }
 el("project-tab").onclick=()=>switchView("project");
 el("library-tab").onclick=()=>switchView("library");
 el("primary-action").onclick=()=>{
   if(!catalog||pending)return;
   if(view==="project"){
-    choosing=!choosing;++pageRequest;clearTimeout(pageTimer);libraryPage=undefined;el("query").value="";renderList();
-    if(choosing){loadPage();el("query").focus();}
+    choosing=!choosing;clearRecommendations();++pageRequest;clearTimeout(pageTimer);libraryPage=undefined;el("query").value="";renderList();
+    if(choosing){loadPage();loadRecommendations();el("query").focus();}
   }else{closeConfirm();el("import-form").hidden=false;el("import-path").focus();}
 };
-function resetImport(){
-  ticket="";el("import-choices").hidden=true;el("import-choice").replaceChildren();el("import-path").value="";
+function discardDownload(){
+  preparingImport?.abort();
+  if(ticket)call("cancel_skill_import",{ticket}).catch(e=>message("清理临时下载失败："+e.message,true));
+  ticket="";el("import-choices").hidden=true;el("import-choice").replaceChildren();
 }
-el("import-path").oninput=()=>{ticket="";el("import-choices").hidden=true;};
-el("cancel-import").onclick=()=>{resetImport();message("");el("import-form").hidden=true;el("primary-action").focus();};
+function resetImport(){discardDownload();el("import-path").value="";}
+el("import-path").oninput=discardDownload;
+el("cancel-import").onclick=()=>{resetImport();message("已取消导入。");el("import-form").hidden=true;el("primary-action").focus();};
 el("pick-source").onclick = async () => {
   const field = el("import-path"); el("pick-source").disabled = true;
   try { const { path } = await call("choose_skill_folder"); if (path) { field.value=path; field.oninput(); } }
@@ -255,11 +331,31 @@ async function sync(silent=true){
   }catch(e){if(id===contextRequest)applyCatalog({...catalog,project:catalog?.project || "",skills:[],warnings:[],canAssign:false,
     loadError:"无法读取 Codex 技能，请刷新后重试。\n"+e.message});}
 }
+async function importSkill(args) {
+  if (!args.ticket) {
+    // A host may not forward cancellation. Preparation alone cannot install a skill.
+    preparingImport = new AbortController();
+    const { signal } = preparingImport;
+    ticket = crypto.getRandomValues(new Uint32Array(4)).join("-");
+    message("正在读取技能，可取消…");
+    const ready = await call("import_personal_skill", {...args,prepare:ticket}, {signal,timeout:120000});
+    signal.throwIfAborted();
+    if (!ready.local && ready.choices?.length !== 1) return ready;
+    if (ready.ticket) args.ticket = ready.ticket;
+  }
+  ticket = "";
+  preparingImport = undefined;
+  el("cancel-import").disabled = true;
+  message("正在写入个人技能库…");
+  return call("import_personal_skill", args);
+}
 async function mutate(tool, args, success) {
   if (pending) return false;
   const before=location();pending = true; ++revision; ++contextRequest; el("submit-import").disabled=true;el("confirm-delete").disabled = true; renderList(); message("正在更新…");
+  const importing = tool === "import_personal_skill";
+  if (importing) el("import-path").disabled = el("pick-source").disabled = el("import-choice").disabled = true;
   try {
-    const next = await call(tool, args);
+    const next = await (importing ? importSkill(args) : call(tool, args));
     if(before.project!==catalog.project || before.contextId!==catalog.contextId)return false;
     if(next.choices){
       ticket=next.ticket;
@@ -267,19 +363,27 @@ async function mutate(tool, args, success) {
       const choices=next.choices.map(p=>({p,slug:p.split("/").at(-1)}));
       const textFor=({p,slug})=>p==="."?"仓库根目录":(knownTitle(slug)||phrases.get(titleSource(slug))||slug)+" · "+p;
       select.replaceChildren(...choices.map(item=>new Option(textFor(item),item.p)));
-      el("import-choices").hidden=false;select.focus();message("这个链接里有 "+choices.length+" 个技能，请选择要导入的一个。");
+      el("import-choices").hidden=false;select.disabled=false;select.focus();message("这个链接里有 "+choices.length+" 个技能，请选择要导入的一个。");
       fillChinese(choices.filter(({slug})=>!knownTitle(slug)).map(({slug})=>titleSource(slug)),()=>ticket===next.ticket,()=>{
         choices.forEach((item,i)=>{select.options[i].textContent=textFor(item);});
       }).catch(e=>{if(ticket===next.ticket)message("可按原目录名选择技能。"+e.message,true);});
       return false;
     }
+    if(importing){el("category").value="";el("query").value="";}
     closeConfirm(); if(current)back();
     pending=false;applyCatalog({...next,contextId:before.contextId});if(usesLibrary())loadPage();message(success);return true;
   } catch (e) {
-    if(tool==="import_personal_skill" && ticket){ticket="";el("import-choices").hidden=true;}
+    if(preparingImport?.signal.aborted)return false;
+    if(importing){ticket="";el("import-choices").hidden=true;}
     pending=false;renderList();message(e.message,true);await sync();return false;
   }
-  finally { pending=false;el("confirm-delete").disabled=false;el("submit-import").disabled=false;renderList(); }
+  finally {
+    if (importing) {
+      preparingImport = undefined;
+      el("import-path").disabled = el("pick-source").disabled = el("import-choice").disabled = el("cancel-import").disabled = false;
+    }
+    pending=false;el("confirm-delete").disabled=false;el("submit-import").disabled=false;renderList();
+  }
 }
 function assign(row, action) {
   const text = action === "remove" ? (row.linked ? "已移除引用，原技能仍在原处。" : "已从文件夹移出，可在「已从文件夹移出」恢复。")
@@ -315,13 +419,18 @@ function translateReading(doc, units) {
 function showLocations(rows, selected, trigger) {
   const panel=el("locations");panel.replaceChildren();
   if(!rows.length)return;
+  if(rows.length===1){
+    const details=node("details");
+    details.append(node("summary","查看所在文件夹"),node("code",rows[0].file.replace(/[\\/]SKILL\.md$/,""),"path"));
+    panel.append(details);return;
+  }
   panel.append(node("h2","所在文件夹 · "+rows.length+" 处"));
   if(new Set(rows.map(r=>r.description?.trim()).filter(Boolean)).size>1)
     panel.append(node("p","各处的技能说明有差异，点击文件夹可查看对应的正文。","hint"));
   function locationButton(r){
     const button=node("button",undefined,"location");button.type="button";
     button.setAttribute("aria-pressed",String(r.file===selected.file));
-    button.append(node("span",r.provider+(r.enabled===false?" · Codex 中已停用":"")),node("code",r.file.replace(/\/SKILL\.md$/,"")));
+    button.append(originBadge(r),node("code",r.file.replace(/[\\/]SKILL\.md$/,"")+(r.enabled===false?" · Codex 中已停用":"")));
     button.onclick=()=>{if(r.file!==selected.file)openSkill(r,trigger,rows);};
     return button;
   }
@@ -360,7 +469,11 @@ async function openSkill(row, trigger, existingLocations) {
     el("doc-id").textContent = doc.name;
     const selected=positions.locations.find(r=>r.file===row.file) || row;
     showLocations(positions.locations,selected,trigger);
-    el("doc-origin").textContent = doc.linked ? "此链接指向 "+doc.source : "";
+    el("doc-source").replaceChildren(originBadge(selected));
+    if(selected.enabled===false)el("doc-source").append(node("span","Codex 中已停用"));
+    if(selected.group==="plugin" && selected.pluginId)el("doc-source").append(node("code",selected.pluginId));
+    if(selected.author)el("doc-source").append(node("span","作者 "+selected.author));
+    el("doc-origin").textContent = [originHint(selected),doc.linked && doc.source ? "链接指向 "+doc.source : ""].filter(Boolean).join("\n");
     el("doc-actions").replaceChildren(...actionsFor({...selected,skillId:undefined}).children);
     const del=el("doc-actions").querySelector(".danger");if(del){del.textContent="删除此处的技能";del.setAttribute("aria-label","删除此处的技能 "+selected.name);}
     el("doc-description").textContent = doc.missing?"此处的链接已失效，找不到技能原文件。":descriptionOf(doc); el("source").textContent = doc.raw;
@@ -384,10 +497,11 @@ function back() {
 }
 el("back").onclick = back; el("source-toggle").onclick = () => { raw = !raw; documentMode(); };
 document.addEventListener("keydown", e => { if (e.key === "Escape") { if (deleting) closeConfirm(); else if (current) back(); } });
+el("category").onchange=()=>{closeConfirm();libraryPage=undefined;renderList();loadPage();};
 el("query").oninput=()=>{
   renderList();if(usesLibrary()){++pageRequest;clearTimeout(pageTimer);pageTimer=setTimeout(()=>loadPage(),160);}
 };
-el("refresh").onclick=async()=>{await sync(false);if(usesLibrary())loadPage(0,true);};
+el("refresh").onclick=async()=>{await sync(false);if(usesLibrary())loadPage(0,true);if(choosing)loadRecommendations(true);};
 function refreshVisible(){if(!document.hidden){sync();if(catalog && usesLibrary() && !current && !deleting && !pending)loadPage(libraryPage?.offset||0);}}
 window.addEventListener("focus",refreshVisible);
 document.addEventListener("visibilitychange",refreshVisible);

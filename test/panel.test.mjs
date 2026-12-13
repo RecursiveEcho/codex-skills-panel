@@ -57,12 +57,13 @@ test("adding a reference is idempotent and removing it preserves the source and 
   t.after(() => fs.rm(tmp, { recursive: true, force: true }));
   const project = await fs.realpath(tmp), library = path.join(project, "library");
   const src = path.join(library, "my-skill"), sourceFile = path.join(src, "SKILL.md");
-  const raw = "---\nname: my-skill\ndescription: >\n  First line\n  second line.\n---\n# Quick check\n\n1. Read the input.\n";
+  const raw = "---\nname: my-skill\nmetadata:\n  author: Sample Author\ndescription: >\n  First line\n  second line.\n---\n# Quick check\n\n1. Read the input.\n";
   await fs.mkdir(path.join(src, "references"), { recursive: true });
   await fs.writeFile(sourceFile, raw); await fs.writeFile(path.join(src, "references", "tip.txt"), "Keep me");
   const args = { project, library, file: sourceFile, group: "library" };
   const before = await scan(project, library);
   assert.equal(before.skills.find(s => s.file === sourceFile).description, "First line second line.\n");
+  assert.equal(before.skills.find(s => s.file === sourceFile).author,"Sample Author");
   const first = await readSkill(args);
   assert.equal(first.raw, raw); assert.match(first.body, /^# Quick check/);
   let state = await assignSkill({ ...args, action: "add" });
@@ -103,11 +104,24 @@ test("personal import, removable project link, trash, restore and same-name prot
   d=await managePersonalSkill({...selected("personal"),action:"trash"},roots);
   assert.equal(item("personal"),undefined); assert.ok(item("project").missing); assert.ok(item("trash"));
   assert.ok((await fs.lstat(link)).isSymbolicLink()); await assert.rejects(fs.stat(imported),{code:"ENOENT"});
+  // Importing from a different chat must not reconnect this project to another skill.
+  const other = path.join(tmp,"other");
+  await fs.mkdir(other);
+  const incoming = path.join(other,"SKILL.md");
+  await fs.writeFile(incoming,raw.replace("Instructions","Different instructions"));
+  await assert.rejects(importPersonalSkill({project,source:incoming},roots),/当前项目「Downloads」仍引用/);
+  await assert.rejects(importPersonalSkill({project:other,source:incoming},roots),/回收站.*恢复.*name/);
+  await assert.rejects(fs.stat(homeFile),{code:"ENOENT"});
+  assert.equal(await fs.readFile(item("trash").file,"utf8"),raw);
+  await fs.writeFile(incoming,raw.replace(slug,slug+"-new"));
+  await importPersonalSkill({project:other,source:incoming},roots);
+  await assert.rejects(fs.stat(homeFile),{code:"ENOENT"});
   await fs.mkdir(path.dirname(imported)); await fs.writeFile(imported,raw+"occupied");
   await assert.rejects(managePersonalSkill({...selected("trash"),action:"restore"},roots),/同名/);
   assert.equal(await fs.readFile(imported,"utf8"),raw+"occupied"); await fs.rm(path.dirname(imported),{recursive:true});
   d=await managePersonalSkill({...selected("trash"),action:"restore"},roots);
   assert.equal(item("trash"),undefined); assert.equal(await fs.readFile(homeFile,"utf8"),raw);
+  assert.equal(await fs.readFile(path.join(roots[0],slug+"-new","SKILL.md"),"utf8"),raw.replace(slug,slug+"-new"));
   d=await assignSkill({...selected("project"),action:"remove"},roots);
   assert.equal(item("project"),undefined); assert.equal(await fs.readFile(imported,"utf8"),raw);
   assert.equal(await fs.readFile(original,"utf8"),raw);
@@ -177,6 +191,7 @@ test("installed-format server advertises one thread entry, serves HTML and reads
   assert.doesNotMatch(contents[0].text, /id="folders"|id="project-form"/);
   assert.ok(tools.some(tool=>tool.name==="import_personal_skill"));
   assert.ok(tools.some(tool=>tool.name==="manage_personal_skill"));
+  assert.ok(tools.some(tool=>tool.name==="recommend_project_skills"));
   const project = await fs.mkdtemp(path.join(os.tmpdir(),"skills-panel-mcp-"));
   t.after(() => fs.rm(project, {recursive:true,force:true}));
   const folder = path.join(project,".agents","skills","panel-check");
@@ -220,6 +235,8 @@ test("sidebar rebinds to changing host roots and refuses assignments from the pr
   assert.equal((await context()).project,a);active=b;assert.equal((await context()).project,b);
   const stale=await client.callTool({name:"set_project_skill",arguments:{project:a,file:path.join(a,"missing","SKILL.md"),group:"personal",action:"add"}});
   assert.equal(stale.isError,true);assert.match(stale.content[0].text,/文件夹已切换/);
+  const staleRecommendation=await client.callTool({name:"recommend_project_skills",arguments:{project:a}});
+  assert.equal(staleRecommendation.isError,true);assert.match(staleRecommendation.content[0].text,/文件夹已切换/);
   active=a;assert.equal((await context()).project,a);
   active="";const detached=await context();assert.equal(detached.project,"");assert.equal(detached.canAssign,false);assert.ok(Array.isArray(detached.skills));
 });

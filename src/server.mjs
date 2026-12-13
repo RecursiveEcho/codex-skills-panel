@@ -11,11 +11,12 @@ import { assignSkill, codexCatalog, directory, importPersonalSkill, managePerson
 import { createTranslations } from "./translations.mjs";
 import { stringsFor } from "./chinese-text.mjs";
 import { codexLibraryPage } from "./library-view.mjs";
+import { createRecommendationService, recommendationCandidates } from "./recommendations.mjs";
 import { createRemoteImporter, isRemoteSource } from "./remote-import.mjs";
 
 const uri = "ui://skills-panel/project-skills.html";
 const mimeType = "text/html;profile=mcp-app";
-const server = new McpServer({ name: "skills-panel", title: "管理 Skills", version: "0.6.5" });
+const server = new McpServer({ name: "skills-panel", title: "管理 Skills", version: "0.7.2" });
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const appOnly = { ui: { visibility: ["app"] }, "openai/widgetAccessible": true };
 const location = { project:z.string(), contextId:z.string().optional() };
@@ -30,6 +31,7 @@ const catalogResult = (data, label) => {
   return response(catalog.loadError ? catalog : chinese().catalog(catalog),label);
 };
 const importer=createRemoteImporter(path.join(path.dirname(process.argv[1]),"skill_archive.py"));
+const recommendations=createRecommendationService();
 process.stdin.once("end",()=>{importer.close().catch(()=>{});translations?.close();});
 const threadOf=extra=>extra._meta?.thread_id || extra._meta?.threadId || "";
 async function checkContext(args,extra,requireFolder=false){
@@ -106,7 +108,7 @@ server.registerTool("read_project_skill", {
 });
 // Keep the tool identifier for panels opened before the catalog was scoped to Codex.
 server.registerTool("list_machine_skills", {
-  title:"搜索 Codex 技能",inputSchema:{...location,query:z.string().optional(),offset:z.number().int().nonnegative().optional(),
+  title:"搜索 Codex 技能",inputSchema:{...location,query:z.string().optional(),category:z.string().optional(),offset:z.number().int().nonnegative().optional(),
     skillId:z.string().optional(),candidates:z.boolean().optional(),refresh:z.boolean().optional()},
   annotations:readOnly,_meta:appOnly
 }, async (args,extra)=>{
@@ -119,6 +121,21 @@ server.registerTool("list_machine_skills", {
     chinese().request(result.skills.filter(r=>!r.hasPurpose).flatMap(stringsFor),false).catch(()=>{});
   }
   return response(result,"已读取当前 Codex 的技能和引用位置");
+});
+server.registerTool("recommend_project_skills", {
+  title:"推荐当前文件夹适用的技能", inputSchema:{...location,refresh:z.boolean().optional()}, annotations:readOnly, _meta:appOnly
+}, async (args,extra) => {
+  await checkContext(args,extra,true);
+  const catalog=codexCatalog(await scan(args.project));
+  if(catalog.loadError)throw Error(catalog.loadError);
+  const result=await recommendations.recommend({project:catalog.project,skills:catalog.skills,threadId:threadOf(extra),refresh:args.refresh});
+  await checkContext(args,extra,true);
+  const latest=codexCatalog(await scan(args.project));
+  if(latest.loadError)throw Error(latest.loadError);
+  const available=new Map(recommendationCandidates(latest.skills).map(row=>[row.file,row]));
+  result.skills=result.skills.filter(row=>available.has(row.file)).map(row=>chinese().labels({...available.get(row.file),
+    reason:row.reason,evidence:row.evidence,evidenceFile:row.evidenceFile}));
+  return response(result,"已分析当前文件夹的技能推荐");
 });
 server.registerTool("translate_skill_text", {
   title: "在本机翻译技能说明", inputSchema: { texts: z.array(z.string()).min(1).max(64) },
@@ -133,18 +150,37 @@ server.registerTool("set_project_skill", {
   await checkContext(args,extra,true);
   return catalogResult(await assignSkill({...args,codexOnly:true}),"已更新项目技能");
 });
+// Some hosts do not forward MCP cancellation. An explicit ticket also lets the
+// panel release a finished download while it is waiting for a skill choice.
+const downloads=new Map();
+server.registerTool("cancel_skill_import", {
+  title:"取消技能下载",inputSchema:{ticket:z.string().min(1)},_meta:appOnly,
+  annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}
+},async ({ticket})=>{
+  downloads.get(ticket)?.abort();
+  await importer.discard(ticket);
+  return response({cancelled:true},"已取消导入");
+});
 server.registerTool("import_personal_skill", {
   title:"导入技能",description:"从本地或公开 GitHub 仓库、HTTPS 链接导入技能。",
-  inputSchema:{...location,source:z.string().min(1),ticket:z.string().optional(),choice:z.string().optional()}, _meta:appOnly,
+  inputSchema:{...location,source:z.string().min(1),prepare:z.string().min(1).optional(),ticket:z.string().optional(),choice:z.string().optional()}, _meta:appOnly,
   annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true}
 },async (args,extra)=>{
-  await checkContext(args,extra);
-  const install=async source=>catalogResult(await importPersonalSkill({...args,source}),"已导入个人技能库");
-  if(!isRemoteSource(args.source))return install(args.source);
-  const current=await scan(args.project);
-  if(current.loadError)throw Error(current.loadError);
-  const result=await importer.use(args,install);
-  return result.choices?response(result,"仓库里有多个技能，请选择要导入的一个"):result;
+  const controller=args.prepare && new AbortController();
+  if(controller)downloads.set(args.prepare,controller);
+  try {
+    await checkContext(args,extra);
+    const signal=controller?AbortSignal.any([controller.signal,extra.signal]):extra.signal;
+    const install=async source=>catalogResult(await importPersonalSkill({...args,source,signal}),"已导入个人技能库");
+    if(!isRemoteSource(args.source))return controller ? response({local:true},"本地技能无需下载") : install(args.source);
+    const current=await scan(args.project);
+    if(current.loadError)throw Error(current.loadError);
+    signal.throwIfAborted();
+    const result=await importer.use(args,install,signal);
+    return result.choices?response(result,"已读取可导入的技能"):result;
+  } finally {
+    if(controller)downloads.delete(args.prepare);
+  }
 });
 server.registerTool("manage_personal_skill", {
   title: "删除或恢复个人技能", description: "把个人技能库中的条目移至可恢复的回收站，或恢复到原来的位置。",

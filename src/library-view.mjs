@@ -1,4 +1,5 @@
 import path from "node:path";
+import { skillOrigin } from "./chinese-text.mjs";
 
 const providers = new Map(Object.entries({ ".codex":"Codex", ".claude":"Claude", ".cursor":"Cursor", ".agents":"共享技能", ".gemini":"Gemini", ".dsh":"DeepSeek Harness", ".workbuddy":"WorkBuddy", ".openclaw":"OpenClaw", ".openyida":"宜搭", ".vscode":"VS Code" }));
 const order = ["personal", "project", "inherited", "library", "plugin", "system", "machine", "parked"];
@@ -60,14 +61,18 @@ export function codexLibraryPage(catalog, options, labels) {
     if(!row.registered || row.missing)continue;
     const prior=locations.get(row.file);
     if(prior && priority(prior)<=priority(row))continue;
-    const source={project:"当前文件夹",inherited:"上级项目",plugin:"Codex 插件",system:"Codex 内置"}[row.group] ||
+    const source={project:"当前文件夹",inherited:"上级项目",plugin:"Codex 插件",system:row.scope==="admin"?"管理员配置":"Codex 内置"}[row.group] ||
       (row.file.replace(/\\/g,"/").includes("/.agents/skills/")?"共享技能":"Codex");
     locations.set(row.file,{...row,manifestName:row.manifestName || row.name,provider:source});
   }
   return groupedPage(locations.values(),options,labels);
 }
 
-function groupedPage(locations, {query="",offset=0,includeArchived=false,skillId:requested,candidates=false}={}, labels=row=>row) {
+function sourceCategory(row) {
+  if (skillOrigin(row).startsWith("官方")) return "官方";
+  return {personal:"个人",project:"项目",inherited:"项目",plugin:"其他插件",system:"系统管理"}[row.group];
+}
+function groupedPage(locations, {query="",offset=0,includeArchived=false,skillId:requested,candidates=false,category=""}={}, labels=row=>row) {
   const groups=new Map();
   for(const row of locations){
     const id=skillId(row.manifestName);
@@ -77,7 +82,7 @@ function groupedPage(locations, {query="",offset=0,includeArchived=false,skillId
   }
   const cmp = (a,b)=>priority(a)-priority(b) || a.file.localeCompare(b.file);
   if (requested) return {locations:(groups.get(requested)||[]).sort(cmp).map(labels)};
-  const needle = query.trim().toLowerCase(), matches = [];
+  const needle = query.trim().toLowerCase(), matches = [], sourceCounts = {};
   let total = 0, bundledOnly = 0, disabled = 0;
   for (const [id, all] of groups) {
     const visible = all.filter(r=>(includeArchived || !r.archived) && (!candidates || ["personal","library","machine"].includes(r.group) && !r.missing)).sort(cmp);
@@ -85,16 +90,22 @@ function groupedPage(locations, {query="",offset=0,includeArchived=false,skillId
     total++;
     if(visible.every(r=>r.enabled===false))disabled++;
     if(visible.every(r=>r.group==="machine" && /\/(?:node_modules|plugins\/marketplaces)\//.test(r.file)))bundledOnly++;
-    const rep = visible[0];
-    if (needle && !visible.some(r=>{
-      if ([id,r.name,r.description,r.file,r.provider].some(s=>s?.toLowerCase().includes(needle))) return true;
+    for (const source of new Set(visible.map(sourceCategory))) {
+      if(source)sourceCounts[source]=(sourceCounts[source] || 0)+1;
+    }
+    const filtered=category ? visible.filter(r=>sourceCategory(r)===category) : visible;
+    if (!filtered.length) continue;
+    const rep = filtered[0];
+    if (needle && !filtered.some(r=>{
+      if ([id,r.name,r.description,r.file,r.provider,r.author,skillOrigin(r)].some(s=>s?.toLowerCase().includes(needle))) return true;
       if (!/\p{Script=Han}/u.test(needle)) return false;
       const zh = labels(r);
       return [zh.zhName,zh.zhDescription].some(s=>s?.toLowerCase().includes(needle));
     })) continue;
-    matches.push({...rep,skillId:id,locationCount:visible.length,enabled:visible.some(r=>r.enabled===true)?true:rep.enabled,hasDelete:visible.some(r=>r.group==="personal" && r.root || r.group==="machine" && r.removable)});
+    const origins = [...new Set(visible.map(skillOrigin))];
+    matches.push({...rep,skillId:id,origins,locationCount:visible.length,enabled:filtered.some(r=>r.enabled===true)?true:rep.enabled,hasDelete:filtered.some(r=>r.group==="personal" && r.root || r.group==="machine" && r.removable)});
   }
   matches.sort((a,b)=>Number(b.skillId===needle)-Number(a.skillId===needle) || priority(a)-priority(b) || a.skillId.localeCompare(b.skillId));
   const start = matches.length ? Math.min(offset,Math.floor((matches.length-1)/40)*40) : 0;
-  return {skills:matches.slice(start,start+40).map(labels),total,bundledOnly,disabled,matched:matches.length,offset:start};
+  return {skills:matches.slice(start,start+40).map(labels),sourceCounts,total,bundledOnly,disabled,matched:matches.length,offset:start};
 }

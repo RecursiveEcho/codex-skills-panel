@@ -25,6 +25,16 @@ class Element {
   scrollIntoView() {}
 }
 
+function buildPanel() {
+  return build({
+    entryPoints: ["src/panel.mjs"], bundle: true, platform: "browser", format: "iife", write: false,
+    plugins: [{ name: "fixture-app", setup(builder) {
+      builder.onResolve({ filter: /^@modelcontextprotocol\/ext-apps$/ }, () => ({ path: "fixture", namespace: "fixture" }));
+      builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: "export class App { constructor() { return globalThis.testHost; } }", loader: "js" }));
+    } }]
+  });
+}
+
 test("the panel hides stale counts during a config error and recovers automatically", async () => {
   const elements = new Map();
   const element = id => {
@@ -59,13 +69,7 @@ test("the panel hides stale counts during a config error and recovers automatica
       throw new Error("Unexpected tool " + name);
     }
   };
-  const bundle = await build({
-    entryPoints: ["src/panel.mjs"], bundle: true, platform: "browser", format: "iife", write: false,
-    plugins: [{ name: "fixture-app", setup(builder) {
-      builder.onResolve({ filter: /^@modelcontextprotocol\/ext-apps$/ }, () => ({ path: "fixture", namespace: "fixture" }));
-      builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: "export class App { constructor() { return globalThis.testHost; } }", loader: "js" }));
-    } }]
-  });
+  const bundle = await buildPanel();
   const window = { addEventListener() {}, scrollTo() {} };
   const context = vm.createContext({ document, window, testHost: host, console,
     setTimeout: callback => setImmediate(callback), clearTimeout: clearImmediate, setInterval() {} });
@@ -187,4 +191,150 @@ test("the panel hides stale counts during a config error and recovers automatica
   assert.equal(earlyLibraryCalls, 0);
   assert.equal(element("library-tab").attributes["aria-pressed"], "true");
   assert.match(element("library-status").textContent, /共 1 个技能/);
+});
+
+test("library sources remain distinct from authors and only personal entries offer deletion", async () => {
+  const elements=new Map(), element=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
+  const document={documentElement:{style:{}},getElementById:element,createElement:()=>new Element(),addEventListener(){}};
+  const row=(name,group,props)=>({name,group,file:"/skills/"+name+"/SKILL.md",description:"示例",hasPurpose:true,locationCount:1,...props});
+  const skills=[row("个人测试","personal",{linked:true,root:"/skills"}),row("项目测试","project",{linked:true}),
+    row("内置测试","system",{scope:"system"}),row("插件测试","plugin",{pluginId:"docs@openai-primary-runtime"}),
+    row("其他厂商","plugin",{pluginId:"other@openai-curated-remote",author:"OpenAI"})];
+  const host={async connect(){},getHostContext(){return {};},async callServerTool({name,arguments:args}){
+    if(name==="skills_context")return {structuredContent:{project:"",skills,warnings:[]}};
+    assert.equal(name,"list_machine_skills");
+    const rows=args.category==="官方"?skills.slice(2,4):skills;
+    return {structuredContent:{skills:rows,total:5,matched:rows.length,offset:0,sourceCounts:{"个人":1,"项目":1,"官方":2,"其他插件":1}}};
+  }};
+  const bundle=await buildPanel();
+  vm.runInNewContext(bundle.outputFiles[0].text,{document,window:{addEventListener(){}},testHost:host,
+    setTimeout,clearTimeout,setInterval(){}});
+  await new Promise(resolve=>setImmediate(resolve));
+  const rows=()=>element("groups").children[0].children[0].children;
+  assert.deepEqual(rows().map(r=>r.children.length),[2,1,1,1,1]);
+  assert.match(element("groups").textContent,/个人引用.*项目引用.*官方内置.*官方插件.*其他厂商插件/);
+  assert.doesNotMatch(element("groups").textContent,/1 个位置/);
+  const del=rows()[0].children[1].children[0];
+  assert.equal(del.attributes["aria-label"],"删除 个人测试");
+  del.onclick();
+  assert.match(element("confirm-impact").textContent,/原文件会保留/);
+  element("category").value="官方";element("category").onchange();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(element("confirm-box").hidden,true);
+  assert.equal(rows().length,2);
+  assert.match(element("library-status").textContent,/找到 2 个技能/);
+});
+
+test("recommendations follow the active folder, leave the list usable, and add the selected skill", async () => {
+  const elements=new Map(), element=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
+  const handlers={};
+  const document={hidden:false,documentElement:{style:{}},getElementById:element,createElement:()=>new Element(),
+    addEventListener:(name,handler)=>{handlers[name]=handler;}};
+  const skill=(name)=>({name,zhName:name,zhDescription:"技能说明",hasPurpose:true,description:"技能说明",
+    file:`/fixture/library/${name}/SKILL.md`,group:"personal",registered:true,enabled:true,skillId:name,locationCount:1});
+  const a=skill("A 技能"),b=skill("B 技能");
+  const context=(project,row)=>({project,contextId:project,skills:[row],warnings:[],canAssign:true});
+  let resolveOld,failRecommendation=false;
+  const oldRecommendation=new Promise(resolve=>{resolveOld=resolve;});
+  const host={catalog:context("/fixture/a",a),
+    async connect(){},getHostContext(){return {};},
+    async callServerTool({name,arguments:args}){
+      if(name==="skills_context")return {structuredContent:this.catalog};
+      if(name==="list_machine_skills")return {structuredContent:{skills:this.catalog.skills.filter(r=>r.group==="personal"),total:1,matched:1,offset:0}};
+      if(name==="recommend_project_skills"){
+        if(args.project==="/fixture/a")return oldRecommendation;
+        if(failRecommendation)return {isError:true,content:[{type:"text",text:"模型暂不可用"}]};
+        return {structuredContent:{skills:[{...b,reason:"适合处理 B 项目",evidence:"B 项目的工作",evidenceFile:"AGENTS.md"}],notice:""}};
+      }
+      if(name==="set_project_skill"){
+        assert.equal(args.project,"/fixture/b");assert.equal(args.file,b.file);assert.equal(args.action,"add");
+        this.catalog={...this.catalog,skills:[{...b,assigned:true},
+          {...b,group:"project",file:"/fixture/b/.agents/skills/b/SKILL.md",linked:true}]};
+        return {structuredContent:this.catalog};
+      }
+      throw Error("Unexpected tool "+name);
+    }
+  };
+  const bundle=await build({entryPoints:["src/panel.mjs"],bundle:true,platform:"browser",format:"iife",write:false,
+    plugins:[{name:"fixture-app",setup(builder){
+      builder.onResolve({filter:/^@modelcontextprotocol\/ext-apps$/},()=>({path:"fixture",namespace:"fixture"}));
+      builder.onLoad({filter:/.*/,namespace:"fixture"},()=>({contents:"export class App { constructor() { return globalThis.testHost; } }",loader:"js"}));
+    }}]});
+  const window={addEventListener(){},scrollTo(){}};
+  const ctx=vm.createContext({document,window,testHost:host,console,setTimeout:callback=>setImmediate(callback),clearTimeout:clearImmediate,setInterval(){}});
+  vm.runInContext(bundle.outputFiles[0].text,ctx);
+  const settle=async()=>{for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));};
+  const find=(root,label)=>root.attributes["aria-label"]===label?root:root.children.map(child=>find(child,label)).find(Boolean);
+  await settle();element("primary-action").onclick();await settle();
+  assert.match(element("groups").textContent,/正在分析适合的技能/);
+  assert.ok(find(element("groups"),"添加到此文件夹 A 技能"));
+
+  host.catalog=context("/fixture/b",b);handlers.visibilitychange();await settle();
+  resolveOld({structuredContent:{skills:[{...a,reason:"旧目录的推荐",evidence:"A 项目的工作",evidenceFile:"AGENTS.md"}],notice:""}});
+  await settle();assert.doesNotMatch(element("groups").textContent,/旧目录的推荐/);
+  element("primary-action").onclick();await settle();
+  assert.match(element("groups").textContent,/适合处理 B 项目/);
+  assert.match(element("groups").textContent,/AGENTS.md：B 项目的工作/);
+  const add=find(element("groups").children[0],"添加到此文件夹 B 技能");assert.ok(add);
+  await add.onclick();await settle();
+  assert.match(element("groups").textContent,/推荐的技能已添加/);
+  assert.match(element("status").textContent,/已将「B 技能」引用到 b/);
+
+  failRecommendation=true;await element("refresh").onclick();await settle();
+  assert.match(element("groups").textContent,/推荐暂不可用：模型暂不可用/);
+  assert.match(element("groups").textContent,/B 技能/);
+});
+
+test("cancel before a late download reply prevents installation, and retry commits once", async () => {
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const document = { hidden:false, documentElement:{style:{}}, getElementById:element,
+    createElement:()=>new Element(), addEventListener(){} };
+  const catalog = {project:"",skills:[],warnings:[],canAssign:false};
+  const download = Promise.withResolvers(), commits = [];
+  let signal, preparing, cancelled;
+  const host = {
+    async connect(){}, getHostContext(){return {};},
+    async callServerTool({name,arguments:args},options) {
+      if (name === "skills_context") return {structuredContent:catalog};
+      if (name === "list_machine_skills") return {structuredContent:{skills:[],matched:0,total:0}};
+      if (name === "cancel_skill_import") {
+        cancelled=args.ticket;
+        return {structuredContent:{cancelled:true}};
+      }
+      if (args.prepare) {
+        preparing = args.prepare;
+        signal = options.signal;
+        // A host can return a late result even after the panel has cancelled.
+        return download.promise;
+      }
+      commits.push({ticket:args.ticket,cancelDisabled:element("cancel-import").disabled});
+      return {structuredContent:catalog};
+    }
+  };
+  const bundle = await buildPanel();
+  vm.runInNewContext(bundle.outputFiles[0].text, {document,window:{addEventListener(){}},
+    testHost:host,AbortController,crypto,setTimeout,clearTimeout,setInterval(){}});
+  await new Promise(resolve=>setImmediate(resolve));
+  const submit = () => {
+    element("primary-action").onclick();
+    element("import-path").value="https://example.test/example.zip";
+    return element("import-form").onsubmit({preventDefault(){}});
+  };
+  const pending = submit();
+  element("cancel-import").onclick();
+  download.resolve({structuredContent:{ticket:"prepared",choices:["one"]}});
+  await pending;
+  assert.equal(signal.aborted,true);
+  assert.ok(preparing);
+  assert.equal(cancelled,preparing);
+  assert.deepEqual(commits,[]);
+  assert.equal(element("import-form").hidden,true);
+  assert.match(element("status").textContent,/已取消/);
+  await submit();
+  assert.deepEqual(commits,[{ticket:"prepared",cancelDisabled:true}]);
+  assert.match(element("status").textContent,/已导入/);
 });
