@@ -34,7 +34,7 @@ test("Windows can open the installed plugin entry", { skip: process.platform !==
   } finally { await client.close(); }
 });
 
-test("Windows imports, references, removes and restores skills without losing originals", windows, async t => {
+test("Windows imports, copies, removes and restores skills without losing originals", windows, async t => {
   const root = await temporary(t), project = path.join(root, "项目"), source = path.join(root, "incoming");
   const roots = [path.join(root, "personal", "skills")], original = path.join(source, "SKILL.md");
   const raw = "---\nname: example\ndescription: Example skill\n---\n# Instructions\n";
@@ -43,12 +43,13 @@ test("Windows imports, references, removes and restores skills without losing or
   const find = group => state.skills.find(row => row.group === group && row.name === "example");
   const personal = find("personal");
   const add = { project, file: personal.file, group: "personal", action: "add" };
-  [state] = await Promise.all([assignSkill(add, roots), assignSkill(add, roots)]);
-  const linked = find("project");
-  assert.ok((await fs.lstat(path.dirname(linked.file))).isSymbolicLink());
+  state = await assignSkill(add, roots);
+  await assert.rejects(assignSkill(add, roots), /同名/);
+  const copy = find("project");
+  assert.ok((await fs.lstat(path.dirname(copy.file))).isDirectory());
   await fs.appendFile(personal.file, "Updated.\n");
-  assert.equal(await fs.readFile(linked.file, "utf8"), raw + "Updated.\n");
-  state = await assignSkill({ project, file: linked.file, group: "project", action: "remove" }, roots);
+  assert.equal(await fs.readFile(copy.file, "utf8"), raw);
+  state = await assignSkill({ project, file: copy.file, group: "project", action: "remove" }, roots);
   assert.equal(await fs.readFile(personal.file, "utf8"), raw + "Updated.\n");
   assert.equal(find("project"), undefined);
   state = await managePersonalSkill({ project, file: personal.file, group: "personal", action: "trash" }, roots);

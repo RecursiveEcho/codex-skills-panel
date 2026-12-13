@@ -173,7 +173,7 @@ export async function scan(projectPath, libraryPath = "", roots = personalRoots)
     } else if (row.group !== "parked" && atParked.has(slugOf(row))) row.parked = true;
   }
   rows.sort((a, b) => a.name.localeCompare(b.name) || a.file.localeCompare(b.file));
-  return { project, library, skills: rows, warnings, canAssign, importRoot: roots[0], folderPicker };
+  return { project, library, skills: rows, warnings, canAssign, importRoot: roots[0], workspaceRoot:canAssign?activeFolder:"", folderPicker };
 }
 
 // The host's list decides membership. The project and trash also keep their local management entries.
@@ -221,9 +221,27 @@ async function moveWithoutReplacing(source, parent) {
   if (await optionalStat(source, false)) throw new Error("目标目录同时发生了变化，请重新扫描。");
 }
 
+async function copySkill(folder, root, name, args) {
+  const staging = await fs.mkdtemp(path.join(path.dirname(root), ".skills-panel-import-"));
+  try {
+    const copy = path.join(staging, name);
+    await fs.cp(folder, copy, {recursive:true, dereference:true, filter:async entry=>{
+      if(path.basename(entry)===".git")return false;
+      if((await fs.lstat(entry)).isSymbolicLink()){
+        const relative=path.relative(folder,await fs.realpath(entry));
+        if(relative.split(path.sep)[0]===".." || path.isAbsolute(relative))throw Error("技能内含指向目录外的链接，无法独立复制："+entry);
+      }
+      return true;
+    }});
+    await args.beforeWrite?.();
+    args.signal?.throwIfAborted();
+    await moveWithoutReplacing(copy, root);
+  } finally { await fs.rm(staging, { recursive: true, force: true }); }
+}
+
 export async function assignSkill(args, roots = personalRoots, machine) {
   const { catalog, skill } = await selectedRow(args, roots, machine);
-  if (!catalog.canAssign) throw new Error("这个文件夹使用个人技能库，请另选项目文件夹建立引用。");
+  if (!catalog.canAssign) throw new Error("请先打开一个独立的工作区。");
   const removing = args.action === "remove";
   if (removing ? skill.group !== "project" : !["parked", "library", "personal", "machine"].includes(skill.group)) {
     throw new Error("只能更改所选项目中的分配。");
@@ -244,13 +262,7 @@ export async function assignSkill(args, roots = personalRoots, machine) {
     if (skill.conflict) throw new Error("文件夹里已有同名技能。");
     if (skill.parked) throw new Error("请先恢复文件夹里已移出的同名技能。");
     if (skill.missing) throw new Error("找不到技能来源。");
-    const target = await fs.realpath(source);
-    const link = path.join(active, path.basename(source));
-    try { await fs.symlink(target, link, process.platform === "win32" ? "junction" : "dir"); }
-    catch (error) {
-      if (error.code !== "EEXIST") throw error;
-      if (!(await fs.lstat(link)).isSymbolicLink() || await fs.readlink(link) !== target) throw new Error("文件夹里已有同名技能。");
-    }
+    await copySkill(await fs.realpath(source),active,path.basename(source),args);
   }
   return scan(project, catalog.library, roots);
 }
@@ -285,6 +297,13 @@ export async function importPersonalSkill(args, roots = personalRoots) {
   }
   const current = await scan(project, library, roots);
   if (current.loadError) throw new Error(current.loadError);
+  if (args.place==="workspace") {
+    if(!current.canAssign)throw Error("请先打开一个独立的工作区。");
+    if(await optionalStat(path.join(parkedSkills(project),name),false))throw Error("请先恢复工作区里已移出的同名技能。");
+    await writableFolder(project,current.workspaceRoot);
+    await copySkill(folder,current.workspaceRoot,name,args);
+    return scan(project,library,roots);
+  }
   const root = roots[0];
   if ((await Promise.all(roots.map(r => optionalStat(path.join(r, name), false)))).some(Boolean)) {
     throw new Error("个人技能库里已有同名目录：" + name);
@@ -297,18 +316,12 @@ export async function importPersonalSkill(args, roots = personalRoots) {
     const saved = path.dirname(row.file);
     if (row.origin === destination || await optionalStat(path.join(path.dirname(saved), name), false)) {
       const linked = current.skills.some(item => item.group === "project" && item.linked && item.source === row.origin);
-      const impact = linked ? "当前项目「" + path.basename(project) + "」仍引用此位置。" : "其他项目可能仍引用此位置。";
+      const impact = linked ? "工作区「" + path.basename(project) + "」仍在使用此位置。" : "其他工作区可能仍在使用此位置。";
       throw new Error("回收站中有同名技能「" + name + "」。" + impact + "请在回收站恢复原技能，或修改新技能 SKILL.md 中的 name 后再导入。");
     }
   }
   await checkPersonalParent(destination, root);
-  const staging = await fs.mkdtemp(path.join(path.dirname(root), ".skills-panel-import-"));
-  try {
-    const copy = path.join(staging, name);
-    await fs.cp(folder, copy, { recursive: true, verbatimSymlinks: true, filter: entry => path.basename(entry) !== ".git" });
-    args.signal?.throwIfAborted();
-    await moveWithoutReplacing(copy, root);
-  } finally { await fs.rm(staging, { recursive: true, force: true }); }
+  await copySkill(folder,root,name,args);
   return scan(project, library, roots);
 }
 

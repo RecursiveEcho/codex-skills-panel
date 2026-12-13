@@ -97,10 +97,10 @@ test("Codex counts only host registrations and their current project aliases in 
     row(".agents/.skills-panel-trash/old","trash","discarded"),row("work/.agents/skills/unregistered","project","unregistered")];
   const page=opts=>codexLibraryPage(rows,opts);
   assert.equal(page({}).total,2);assert.equal(page({}).disabled,1);
-  assert.equal(page({query:"notes"}).skills[0].locationCount,3);
-  assert.deepEqual(page({query:"notes"}).skills[0].origins,["个人安装","项目引用","插件"]);
-  assert.equal(page({category:"项目"}).skills[0].group,"project");
-  assert.deepEqual(page({skillId:"notes",includeArchived:true}).locations.map(r=>r.file),[installed.file,project.file,plugin.file]);
+  assert.equal(page({query:"notes"}).skills[0].locationCount,2);
+  assert.equal(page({place:"workspace"}).total,1);
+  assert.equal(page({place:"workspace",category:"个人安装"}).skills[0].group,"project");
+  assert.deepEqual(page({skillId:"notes",includeArchived:true}).locations.map(r=>r.file),[installed.file,plugin.file]);
   for(const excluded of ["gemini","cursor","claude","node_modules","backup","unregistered","discarded","parked","broken"]){
     assert.equal(page({query:excluded,includeArchived:true}).matched,0);
   }
@@ -115,16 +115,19 @@ test("source filtering counts unique skills, keeps aliases and only trusts built
     row("managed","system",{scope:"admin"}),row("curated","plugin",{pluginId:"vendor@openai-curated-remote"}),
     row("spoof","plugin",{pluginId:"tool@openai-bundled-elsewhere"})];
   const page=opts=>codexLibraryPage(rows,opts);
-  assert.deepEqual(page({}).sourceCounts,{"个人":1,"项目":1,"官方":3,"系统管理":1,"其他插件":2});
-  assert.equal(page({category:"个人",query:"OpenAI"}).skills[0].hasDelete,true);
+  assert.deepEqual(page({}).sourceCounts,{"个人安装":4,"官方自带":3});
+  assert.equal(page({category:"个人安装",query:"OpenAI"}).skills[0].hasDelete,true);
   assert.equal(page({query:"管理员配置"}).matched,1);
   assert.equal(page({query:"官方"}).matched,3);
-  const official=page({category:"官方",query:"notes"}).skills[0];
+  const official=page({category:"官方自带",query:"notes"}).skills[0];
   assert.equal(official.group,"plugin");
-  assert.equal(official.locationCount,4);
+  assert.equal(official.locationCount,1);
   assert.equal(official.hasDelete,false);
-  assert.equal(page({category:"官方",query:"个人安装"}).matched,0);
-  assert.equal(page({skillId:"notes"}).locations.length,4);
+  assert.equal(page({category:"官方自带",query:"个人安装"}).matched,0);
+  assert.equal(page({skillId:"notes",category:"官方自带"}).locations.length,1);
+  assert.equal(page({skillId:"notes",category:"个人安装"}).locations.length,2);
+  assert.equal(page({skillId:"notes",place:"workspace"}).locations.length,1);
+  assert.equal(page({query:"notes"}).matched,2);
 });
 test("Windows paths identify shared Codex skills",()=>{
   const row={file:"C:\\Users\\example\\.agents\\skills\\notes\\SKILL.md",group:"personal",name:"notes",registered:true,description:"Read notes."};

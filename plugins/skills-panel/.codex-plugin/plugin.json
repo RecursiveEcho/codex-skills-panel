@@ -1,7 +1,7 @@
 {
   "name": "skills-panel",
-  "version": "0.7.2",
-  "description": "将技能引用到文件夹，管理个人技能库，导入、删除、恢复并阅读完整说明。",
+  "version": "0.8.0",
+  "description": "在主 Agent 和当前工作区分别管理技能，直接导入、复制、移出、恢复并阅读完整说明。",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "管理 Skills",

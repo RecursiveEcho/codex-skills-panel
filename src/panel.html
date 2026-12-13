@@ -50,6 +50,7 @@
   #primary-action,.back {display:inline-flex;align-items:center;gap:5px}
   #primary-icon {display:flex} #primary-icon svg {width:16px;stroke-width:2}
   #library-status,.row-meta {font-variant-numeric:tabular-nums}
+  #overview:has(#import-form:not([hidden])) ~ #groups .empty {display:none}
   ::selection {background:var(--accent);color:var(--on-accent)}
   html {scrollbar-color:var(--line) transparent;caret-color:var(--accent)}
   @media(prefers-reduced-motion:no-preference) {
@@ -75,9 +76,10 @@
   button.inspect:hover strong {color:var(--accent)}
   .origin {font-size:11px;line-height:18px;font-weight:500;padding:0 6px;border-radius:5px;white-space:nowrap;color:var(--dim);background:color-mix(in srgb,currentColor 11%,transparent)}
   .origin.personal {color:var(--accent)}
-  .origin.mixed {white-space:normal}
-  .origin.project,.origin.inherited {color:var(--green)}
-  .origin.plugin,.origin.system {color:var(--blue)}
+  .origin.official {color:var(--blue)}
+  .origin.personal {color:var(--accent)}
+  #copy-action {border:0;background:transparent;color:var(--accent);padding:3px 0;font-size:13px}
+  #copy-action:hover {text-decoration:underline;text-underline-offset:3px}
   .blurb {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--dim);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
   .row-meta {font-size:12px;color:var(--muted)}.row-meta .source-name {font-family:inherit;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   .row-meta>span {color:var(--accent)}
@@ -114,8 +116,8 @@
 </style></head><body><main>
 <section id="overview" aria-label="管理 Skills">
   <nav class="tabs" aria-label="技能管理">
-    <button type="button" id="project-tab" aria-pressed="true" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></svg>文件夹技能</button>
-    <button type="button" id="library-tab" aria-pressed="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>管理技能库</button>
+    <button type="button" id="library-tab" aria-pressed="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>主 Agent</button>
+    <button type="button" id="project-tab" aria-pressed="true" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></svg>当前工作区</button>
     <button id="refresh" type="button" aria-label="刷新" title="刷新"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4l2 2m0-5v5h-5M20 13a8 8 0 0 1-14 4l-2-2m0 5v-5h5"/></svg></button>
   </nav>
   <div class="top">
@@ -124,15 +126,16 @@
   </div>
   <h2 id="section-heading"></h2>
   <form id="import-form" hidden>
-    <label>技能链接或本地路径<input id="import-path" placeholder="粘贴 GitHub、SKILL.md 或 ZIP 链接，也可输入本地路径" required></label>
-    <label id="import-choices" hidden>选择要导入的技能<select id="import-choice" aria-label="选择要导入的技能"></select></label>
     <small id="import-destination"></small>
+    <label>技能链接或本地路径<input id="import-path" placeholder="粘贴链接或输入文件夹路径" required></label>
+    <label id="import-choices" hidden>选择要导入的技能<select id="import-choice" aria-label="选择要导入的技能"></select></label>
     <div class="actions"><button type="button" id="pick-source">从本机选择…</button><button type="submit" id="submit-import" class="primary">确认导入</button><button type="button" id="cancel-import">取消</button></div>
+    <button type="button" id="copy-action" hidden>从主 Agent 复制</button>
   </form>
   <div class="filters">
     <label class="search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/></svg>
-      <input id="query" type="search" aria-label="搜索技能" placeholder="搜索技能、作者或路径" hidden>
+      <input id="query" type="search" aria-label="搜索技能" placeholder="搜索技能" title="可按名称、作者、来源或路径搜索" hidden>
     </label>
     <label class="filter">
       <select id="category" aria-label="筛选来源" hidden><option value="">全部来源</option></select>

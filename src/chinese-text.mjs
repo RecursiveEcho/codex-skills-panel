@@ -18,13 +18,8 @@ const names = {
 };
 // Installation scope is evidence of origin, not of who wrote the skill.
 export function skillOrigin(row) {
-  if (row.group === "plugin") {
-    return /^[^@]+@openai-(bundled|primary-runtime)$/.test(row.pluginId) ? "官方插件" : "插件";
-  }
-  if (row.group === "system") return row.scope === "admin" ? "管理员配置" : row.scope === "system" ? "官方内置" : "系统技能";
-  if (row.group === "personal") return row.linked ? "个人引用" : "个人安装";
-  if (row.group === "project") return row.linked ? "项目引用" : "项目本地";
-  return {inherited:"上级目录", parked:"已移出", trash:"回收站"}[row.group] || row.provider || "";
+  const bundled = row.group === "plugin" && /^[^@]+@openai-(bundled|primary-runtime)$/.test(row.pluginId);
+  return bundled || (row.group === "system" && row.scope === "system") ? "官方自带" : "个人安装";
 }
 export function titleSource(name) {
   return name.split(":").at(-1).replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").trim();

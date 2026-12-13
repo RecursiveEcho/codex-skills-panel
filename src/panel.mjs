@@ -1,9 +1,9 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 import { knownTitle, markdown, needsChinese, skillOrigin, stringsFor, titleSource } from "./chinese-text.mjs";
 
-const app = new App({ name: "管理 Skills", version: "0.7.2" }, {});
+const app = new App({ name: "管理 Skills", version: "0.8.0" }, {});
 const el = id => document.getElementById(id);
-const labels = { project: "本文件夹", parked: "已从文件夹移出", inherited: "上级目录", broken:"失效的个人引用", trash: "回收站" };
+const labels = { project: "本工作区", parked: "已移出工作区", inherited: "上级目录", broken:"来源失效", trash: "回收站" };
 const order = { project:["project","parked","inherited"], candidates:["index"], library:["index","broken","trash"] };
 const expanded = new Map();
 const phrases = new Map();
@@ -76,7 +76,6 @@ function applyCatalog(next) {
   catalog = next;
   if(next.loadError)message("");
   el("warnings").textContent = [next.loadError, next.notice, ...(next.warnings || [])].filter(Boolean).join("\n");
-  el("import-destination").textContent = next.importRoot ? "复制到 " + next.importRoot + "，保留导入原件。" : "";
   el("pick-source").hidden = !next.folderPicker;
   translateLabels(next);
   renderList();
@@ -96,12 +95,12 @@ async function loadPage(offset=0, refresh=false){
   const id=++pageRequest, query=el("query").value.trim(), category=el("category").value;
   clearTimeout(pageTimer);
   try{
-    const page=await call("list_machine_skills",{...location(),query,category,offset,refresh,candidates:choosing});
+    const page=await call("list_machine_skills",{...location(),place:"main",query,category,offset,refresh,candidates:choosing});
     if(id!==pageRequest||!usesLibrary())return;
     libraryPage={...page,query};
     if(!choosing && page.sourceCounts){
       const counts=page.sourceCounts;
-      const options=["","个人","项目","官方","其他插件","系统管理"].filter(key=>!key || counts[key] || key===category);
+      const options=["","个人安装","官方自带"];
       el("category").replaceChildren(...options.map(key=>{
         const option=node("option",key?key+" · "+(counts[key] || 0):"全部来源");
         option.value=key;return option;
@@ -129,31 +128,30 @@ async function loadRecommendations(refresh=false){
 function actionsFor(row) {
   const box=node("div",undefined,"actions");
   if(view==="library"){
-    if(row.group==="trash")box.append(action("恢复到技能库",row,()=>manage(row,"restore")));
+    if(row.group==="trash")box.append(action("恢复到主 Agent",row,()=>manage(row,"restore")));
     else if(row.skillId && row.hasDelete && row.locationCount>1)box.append(action("删除…",row,e=>openSkill(row,e.currentTarget),"danger"));
     else if(row.group==="personal" && row.root)box.append(action("删除",row,()=>askDelete(row),"danger"));
     return box;
   }
-  if(row.group==="project")box.append(action(row.linked?"移除引用":"从文件夹移除",row,()=>assign(row,"remove")));
-  else if(row.group==="parked")box.append(action("恢复到文件夹",row,()=>assign(row,"add"),"",row.conflict||row.assigned||row.missing));
+  if(row.group==="project")box.append(action("移出工作区",row,()=>assign(row,"remove")));
+  else if(row.group==="parked")box.append(action("恢复到工作区",row,()=>assign(row,"add"),"",row.conflict||row.assigned||row.missing));
   else if(choosing && row.group==="personal"){
-    const label=row.assigned?"已引用":row.conflict?"文件夹内已重名":row.parked?"同名技能可恢复":row.missing?"来源不可用":"添加到此文件夹";
-    box.append(action(label,row,()=>assign(row,"add"),"add",!catalog.canAssign||label!=="添加到此文件夹"));
+    const label=row.assigned?"已在工作区":row.conflict?"工作区已存在":row.parked?"同名技能可恢复":row.missing?"来源不可用":"复制到工作区";
+    box.append(action(label,row,()=>assign(row,"add"),"add",!catalog.canAssign||label!=="复制到工作区"));
   }
   return box;
 }
 function originHint(row) {
-  if(row.origins?.length>1)return row.origins.join("、")+"，打开详情可分别查看。";
-  if(row.group==="plugin")return "由插件管理，无法在技能库单独删除。";
-  if(row.group==="system")return row.scope==="admin"?"由管理员管理。":"由 Codex 管理，无法在技能库删除。";
+  if(row.group==="plugin")return "由插件管理，不能单独删除。";
+  if(row.group==="system")return row.scope==="admin"?"由管理员管理。":"由 Codex 管理，只能查看。";
   if(row.group==="inherited")return "来自上级目录，请在原文件夹管理。";
-  if(row.group==="project")return row.linked?"在「文件夹技能」中移除引用，原文件会保留。":"在「文件夹技能」中管理此技能。";
-  if(row.group==="personal" && row.linked)return "移入回收站只会移除个人库中的链接，原文件会保留。";
+  if(row.group==="project")return row.linked?"移出工作区时会保留原文件。":"这份技能保存在当前工作区，移出后可以恢复。";
+  if(row.group==="personal" && row.linked)return "移入回收站时，原文件会保留。";
   return "";
 }
 function originBadge(row) {
-  const mixed=row.origins?.length>1;
-  const badge=node("span",mixed?row.origins.join(" · "):skillOrigin(row),"origin "+(mixed?"mixed":row.group));
+  const label=skillOrigin(row);
+  const badge=node("span",label,"origin "+(label==="官方自带"?"official":"personal"));
   badge.title=originHint(row);
   return badge;
 }
@@ -167,7 +165,7 @@ function renderRow(row,key){
   if(key!=="trash" && key!=="parked")title.append(originBadge(row));
   if (readable) {
     info.type = "button"; info.setAttribute("aria-label", "查看 " + shownName + " 详情" + (shownName !== row.name ? "（" + row.name + "）" : ""));
-    info.setAttribute("aria-description", row.origins?.length>1 ? originHint(row) : skillOrigin(row)+"。"+originHint(row));
+    info.setAttribute("aria-description", skillOrigin(row)+"。"+originHint(row));
     info.onclick = () => openSkill(row, info);
   }
   info.append(title);
@@ -213,13 +211,17 @@ function renderList() {
   el("project-tab").disabled=pending || !!catalog.loadError;el("library-tab").disabled=pending || !!catalog.loadError;
   el("project-tab").setAttribute("aria-pressed", String(!libraryView));
   el("library-tab").setAttribute("aria-pressed", String(libraryView));
-  el("project-name").textContent=libraryView && !catalog.project?"Codex":projectName();
+  el("project-name").textContent=libraryView?"全局技能":projectName();
   el("project-path").textContent=libraryView?"":catalog.project;
   el("primary-label").textContent=libraryView?"导入技能":choosing?"完成":"添加技能";
   el("primary-icon").hidden=choosing;
   el("category").hidden=!libraryView || !!catalog.loadError;
   el("primary-action").disabled=pending || !!catalog.loadError || !libraryView && !catalog.canAssign;
-  el("section-heading").textContent=choosing?"选择要引用的 Codex 技能":"";
+  el("section-heading").textContent=choosing?"从主 Agent 复制独立副本":"";
+  const destination=libraryView?catalog.importRoot:catalog.workspaceRoot;
+  el("import-destination").textContent=destination?"保存到 "+destination:"";
+  el("copy-action").hidden=libraryView;
+  el("copy-action").disabled=pending;
   if(catalog.loadError){
     el("query").hidden=true;el("library-status").textContent="";el("list-language").textContent="";el("groups").replaceChildren();
     return;
@@ -244,7 +246,7 @@ function renderList() {
     const collapsible = ["inherited","broken","trash"].includes(key);
     const group = node(collapsible ? "details" : "section", undefined, "group");
     if(key!=="index")group.append(node(collapsible ? "summary" : "h2", labels[key] + "  " + matches.length));
-    else if(choosing && !search)group.append(node("h2","全部可引用的技能"));
+    else if(choosing && !search)group.append(node("h2","主 Agent 的个人技能"));
     if (collapsible) {
       const id = view + ":" + key;
       group.open = !!search || !!expanded.get(id);
@@ -261,7 +263,7 @@ function renderList() {
       }
       nav.append(node("span",(page.offset+1)+"–"+(page.offset+matches.length)+" / "+page.matched,"hint"));group.append(nav);
     }
-    if (!matches.length) group.append(node("p", key === "project" ? "点「添加技能」，为这个文件夹引用已有技能。" : key === "trash" ? "回收站为空。" : "可从本机导入第一个技能。", "empty"));
+    if (!matches.length) group.append(node("p", key === "project" ? "点「添加技能」，直接导入到这个工作区。" : key === "trash" ? "回收站为空。" : "可从本机导入第一个技能。", "empty"));
     groups.push(group);
   }
   if ((search && !groups.length || page?.matched===0) && (!usesLibrary() || page)) groups.unshift(node("p", "没有匹配的技能。", "empty"));
@@ -277,10 +279,13 @@ el("project-tab").onclick=()=>switchView("project");
 el("library-tab").onclick=()=>switchView("library");
 el("primary-action").onclick=()=>{
   if(!catalog||pending)return;
-  if(view==="project"){
-    choosing=!choosing;clearRecommendations();++pageRequest;clearTimeout(pageTimer);libraryPage=undefined;el("query").value="";renderList();
-    if(choosing){loadPage();loadRecommendations();el("query").focus();}
-  }else{closeConfirm();el("import-form").hidden=false;el("import-path").focus();}
+  if(choosing){switchView("project");return;}
+  closeConfirm();message("");el("import-form").hidden=false;el("import-path").focus();
+};
+el("copy-action").onclick=()=>{
+  if(view!=="project" || pending || !catalog.canAssign)return;
+  resetImport();el("import-form").hidden=true;choosing=true;el("query").value="";
+  renderList();loadPage();loadRecommendations();el("query").focus();
 };
 function discardDownload(){
   preparingImport?.abort();
@@ -298,9 +303,9 @@ el("pick-source").onclick = async () => {
 el("import-form").onsubmit = async e => {
   e.preventDefault();
   const source = el("import-path").value.trim();
-  const args={...location(),source};
+  const args={...location(),source,place:view==="project"?"workspace":"main"};
   if(ticket){args.ticket=ticket;args.choice=el("import-choice").value;}
-  if (await mutate("import_personal_skill", args, "已导入个人技能库。")) {
+  if (await mutate("import_personal_skill", args, args.place==="workspace"?"已导入工作区 "+projectName()+"。":"已导入主 Agent。")) {
     resetImport();
     el("import-form").hidden = true; el("import-path").value = ""; el("query").value = ""; renderList();
   }
@@ -311,7 +316,7 @@ function askDelete(row) {
   const shownName = titleOf(row);
   el("confirm-title").textContent = "删除「" + shownName + "」？" + (shownName !== row.name ? "（" + row.name + "）" : "");
   el("confirm-path").textContent = row.file.replace(/\/SKILL\.md$/, "");
-  el("confirm-impact").textContent = row.linked ? "个人库中的链接会进入回收站。它指向的原文件会保留。" : "使用此目录的项目或助手将暂时失去这个技能。可在回收站恢复到原位置。";
+  el("confirm-impact").textContent = row.linked ? "只移除主 Agent 中的入口，原文件会保留。" : "使用此目录的项目或助手将暂时失去这个技能。可在回收站恢复到原位置。";
   el("confirm-box").hidden = false; el("cancel-delete").focus(); el("confirm-box").scrollIntoView({block:"nearest"});
 }
 el("cancel-delete").onclick = () => { closeConfirm(); message("已取消删除。"); };
@@ -346,7 +351,7 @@ async function importSkill(args) {
   ticket = "";
   preparingImport = undefined;
   el("cancel-import").disabled = true;
-  message("正在写入个人技能库…");
+  message(args.place==="workspace"?"正在写入工作区…":"正在写入主 Agent…");
   return call("import_personal_skill", args);
 }
 async function mutate(tool, args, success) {
@@ -386,8 +391,8 @@ async function mutate(tool, args, success) {
   }
 }
 function assign(row, action) {
-  const text = action === "remove" ? (row.linked ? "已移除引用，原技能仍在原处。" : "已从文件夹移出，可在「已从文件夹移出」恢复。")
-    : row.group === "parked" ? "已恢复到文件夹。" : "已将「" + row.name + "」引用到 " + projectName() + "。";
+  const text = action === "remove" ? (row.linked ? "已移出工作区，原文件已保留。" : "已移出工作区，可在「已移出工作区」恢复。")
+    : row.group === "parked" ? "已恢复到工作区。" : "已将「" + row.name + "」复制到 " + projectName() + "。";
   return mutate("set_project_skill", { ...selection(row), action }, text);
 }
 function manage(row, action) {
@@ -457,7 +462,7 @@ async function openSkill(row, trigger, existingLocations) {
     const id=row.skillId || (row.manifestName || row.name).trim().normalize("NFC").toLowerCase();
     const [doc, positions]=await Promise.all([
       row.missing ? {...row,raw:"",body:""} : call("read_project_skill",selection(row)),
-      existingLocations ? {locations:existingLocations} : call("list_machine_skills",{...location(),skillId:id})
+      existingLocations ? {locations:existingLocations} : call("list_machine_skills",{...location(),skillId:id,place:usesLibrary()?"main":"workspace",category:skillOrigin(row),candidates:choosing})
     ]);
     if (request !== revision) return;
     if(["project","parked"].includes(row.group) && !positions.locations.some(r=>r.file===row.file))

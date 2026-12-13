@@ -25,7 +25,7 @@ export async function codexRequest(method, params) {
   const timer = setTimeout(() => { cause = "本机 Codex 响应超时"; child.kill(); }, 20000);
   const send = message => child.stdin.write(JSON.stringify(message) + "\n");
   try {
-    send({ id: 1, method: "initialize", params: { clientInfo: { name: "project_skills_panel", version: "0.7.2" } } });
+    send({ id: 1, method: "initialize", params: { clientInfo: { name: "project_skills_panel", version: "0.8.0" } } });
     for await (const line of output) {
       const reply = JSON.parse(line);
       if (reply.error) throw new Error(reply.error.message);
@@ -60,7 +60,7 @@ export async function codexRecommendations({ model, modelProvider, prompt }) {
     properties:{ name:{type:"string"}, reason:{type:"string"}, evidence:{type:"string"} },
     required:["name","reason","evidence"], additionalProperties:false } } }, required:["recommendations"], additionalProperties:false };
   try {
-    send({ id:1, method:"initialize", params:{ clientInfo:{name:"skills_panel_recommendations",version:"0.7.2"}, capabilities:{experimentalApi:true} } });
+    send({ id:1, method:"initialize", params:{ clientInfo:{name:"skills_panel_recommendations",version:"0.8.0"}, capabilities:{experimentalApi:true} } });
     for await (const line of output) {
       const reply = JSON.parse(line);
       if (reply.id && reply.method) {

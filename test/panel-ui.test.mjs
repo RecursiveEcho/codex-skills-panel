@@ -84,7 +84,7 @@ test("the panel hides stale counts during a config error and recovers automatica
   handlers.visibilitychange();
   await settle();
   assert.equal(element("warnings").textContent, "");
-  assert.match(element("groups").textContent, /本文件夹\s+1/);
+  assert.match(element("groups").textContent, /本工作区\s+1/);
   assert.equal(element("primary-action").disabled, false);
 
   element("library-tab").onclick();
@@ -123,7 +123,7 @@ test("the panel hides stale counts during a config error and recovers automatica
   element("project-tab").onclick();
   const find = (root, label) => root.attributes["aria-label"] === label ? root :
     root.children.map(child => find(child, label)).find(Boolean);
-  const remove = find(element("groups"), "从文件夹移除 示例技能");
+  const remove = find(element("groups"), "移出工作区 示例技能");
   assert.ok(remove);
   host.catalog = failed;
   await remove.onclick();
@@ -144,11 +144,11 @@ test("the panel hides stale counts during a config error and recovers automatica
   assert.equal(element("groups").textContent, "");
 
   host.catalog = { ...healthy, project: "", skills: [], canAssign: false,
-    notice: "暂未读取到当前对话的文件夹，仍可查看和管理个人技能库。" };
+    notice: "暂未读取到当前对话的文件夹，仍可管理主 Agent 的个人技能。" };
   handlers.visibilitychange();
   await settle();
   assert.equal(element("project-name").textContent, "暂未读取到当前文件夹");
-  assert.match(element("warnings").textContent, /个人技能库/);
+  assert.match(element("warnings").textContent, /主 Agent/);
   assert.equal(element("library-tab").disabled, false);
   assert.equal(element("primary-action").disabled, true);
   element("library-tab").onclick();
@@ -158,14 +158,14 @@ test("the panel hides stale counts during a config error and recovers automatica
   handlers.visibilitychange();
   await settle();
   element("project-tab").onclick();
-  assert.match(element("groups").textContent, /本文件夹\s+1/);
+  assert.match(element("groups").textContent, /本工作区\s+1/);
   host.catalog = { ...healthy, project: "C:\\Users\\Example\\my-project" };
   handlers.visibilitychange();
   await settle();
   assert.equal(element("project-name").textContent, "my-project");
 
   const projectless = { ...healthy, project: "", skills: [], canAssign: false,
-    notice: "暂未读取到当前对话的文件夹，仍可查看和管理个人技能库。" };
+    notice: "暂未读取到当前对话的文件夹，仍可管理主 Agent 的个人技能。" };
   host.catalog = projectless;
   vm.runInContext(bundle.outputFiles[0].text, context);
   await settle();
@@ -197,28 +197,29 @@ test("library sources remain distinct from authors and only personal entries off
   const elements=new Map(), element=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
   const document={documentElement:{style:{}},getElementById:element,createElement:()=>new Element(),addEventListener(){}};
   const row=(name,group,props)=>({name,group,file:"/skills/"+name+"/SKILL.md",description:"示例",hasPurpose:true,locationCount:1,...props});
-  const skills=[row("个人测试","personal",{linked:true,root:"/skills"}),row("项目测试","project",{linked:true}),
+  const skills=[row("个人测试","personal",{linked:true,root:"/skills"}),
     row("内置测试","system",{scope:"system"}),row("插件测试","plugin",{pluginId:"docs@openai-primary-runtime"}),
     row("其他厂商","plugin",{pluginId:"other@openai-curated-remote",author:"OpenAI"})];
   const host={async connect(){},getHostContext(){return {};},async callServerTool({name,arguments:args}){
     if(name==="skills_context")return {structuredContent:{project:"",skills,warnings:[]}};
     assert.equal(name,"list_machine_skills");
-    const rows=args.category==="官方"?skills.slice(2,4):skills;
-    return {structuredContent:{skills:rows,total:5,matched:rows.length,offset:0,sourceCounts:{"个人":1,"项目":1,"官方":2,"其他插件":1}}};
+    assert.equal(args.place,"main");
+    const rows=args.category==="官方自带"?skills.slice(1,3):skills;
+    return {structuredContent:{skills:rows,total:4,matched:rows.length,offset:0,sourceCounts:{"个人安装":2,"官方自带":2}}};
   }};
   const bundle=await buildPanel();
   vm.runInNewContext(bundle.outputFiles[0].text,{document,window:{addEventListener(){}},testHost:host,
     setTimeout,clearTimeout,setInterval(){}});
   await new Promise(resolve=>setImmediate(resolve));
   const rows=()=>element("groups").children[0].children[0].children;
-  assert.deepEqual(rows().map(r=>r.children.length),[2,1,1,1,1]);
-  assert.match(element("groups").textContent,/个人引用.*项目引用.*官方内置.*官方插件.*其他厂商插件/);
+  assert.deepEqual(rows().map(r=>r.children.length),[2,1,1,1]);
+  assert.match(element("groups").textContent,/个人测试个人安装.*内置测试官方自带.*插件测试官方自带.*其他厂商个人安装/);
   assert.doesNotMatch(element("groups").textContent,/1 个位置/);
   const del=rows()[0].children[1].children[0];
   assert.equal(del.attributes["aria-label"],"删除 个人测试");
   del.onclick();
   assert.match(element("confirm-impact").textContent,/原文件会保留/);
-  element("category").value="官方";element("category").onchange();
+  element("category").value="官方自带";element("category").onchange();
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(element("confirm-box").hidden,true);
   assert.equal(rows().length,2);
@@ -248,8 +249,8 @@ test("recommendations follow the active folder, leave the list usable, and add t
       }
       if(name==="set_project_skill"){
         assert.equal(args.project,"/fixture/b");assert.equal(args.file,b.file);assert.equal(args.action,"add");
-        this.catalog={...this.catalog,skills:[{...b,assigned:true},
-          {...b,group:"project",file:"/fixture/b/.agents/skills/b/SKILL.md",linked:true}]};
+        this.catalog={...this.catalog,skills:[{...b,conflict:true},
+          {...b,group:"project",file:"/fixture/b/.agents/skills/b/SKILL.md",linked:false}]};
         return {structuredContent:this.catalog};
       }
       throw Error("Unexpected tool "+name);
@@ -265,20 +266,20 @@ test("recommendations follow the active folder, leave the list usable, and add t
   vm.runInContext(bundle.outputFiles[0].text,ctx);
   const settle=async()=>{for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));};
   const find=(root,label)=>root.attributes["aria-label"]===label?root:root.children.map(child=>find(child,label)).find(Boolean);
-  await settle();element("primary-action").onclick();await settle();
+  await settle();element("primary-action").onclick();element("copy-action").onclick();await settle();
   assert.match(element("groups").textContent,/正在分析适合的技能/);
-  assert.ok(find(element("groups"),"添加到此文件夹 A 技能"));
+  assert.ok(find(element("groups"),"复制到工作区 A 技能"));
 
   host.catalog=context("/fixture/b",b);handlers.visibilitychange();await settle();
   resolveOld({structuredContent:{skills:[{...a,reason:"旧目录的推荐",evidence:"A 项目的工作",evidenceFile:"AGENTS.md"}],notice:""}});
   await settle();assert.doesNotMatch(element("groups").textContent,/旧目录的推荐/);
-  element("primary-action").onclick();await settle();
+  element("primary-action").onclick();element("copy-action").onclick();await settle();
   assert.match(element("groups").textContent,/适合处理 B 项目/);
   assert.match(element("groups").textContent,/AGENTS.md：B 项目的工作/);
-  const add=find(element("groups").children[0],"添加到此文件夹 B 技能");assert.ok(add);
+  const add=find(element("groups").children[0],"复制到工作区 B 技能");assert.ok(add);
   await add.onclick();await settle();
   assert.match(element("groups").textContent,/推荐的技能已添加/);
-  assert.match(element("status").textContent,/已将「B 技能」引用到 b/);
+  assert.match(element("status").textContent,/已将「B 技能」复制到 b/);
 
   failRecommendation=true;await element("refresh").onclick();await settle();
   assert.match(element("groups").textContent,/推荐暂不可用：模型暂不可用/);
@@ -305,6 +306,7 @@ test("cancel before a late download reply prevents installation, and retry commi
         cancelled=args.ticket;
         return {structuredContent:{cancelled:true}};
       }
+      assert.equal(args.place,"main");
       if (args.prepare) {
         preparing = args.prepare;
         signal = options.signal;
